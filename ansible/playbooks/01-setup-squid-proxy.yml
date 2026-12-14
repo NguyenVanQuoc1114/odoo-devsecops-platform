@@ -1,0 +1,76 @@
+---
+- name: Set up Squid proxy on the controller
+  hosts: controller
+  become: true
+  tasks:
+    - name: Install Squid
+      ansible.builtin.apt:
+        name: squid
+        state: present
+        update_cache: true
+
+    - name: Configure Squid to allow access from the VPC
+      ansible.builtin.copy:
+        dest: /etc/squid/squid.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          http_port {{ squid_port }}
+
+          acl vpc_network src {{ vpc_cidr }}
+          acl SSL_ports port 443
+          acl Safe_ports port 80
+          acl Safe_ports port 443
+          acl CONNECT method CONNECT
+
+          http_access deny !Safe_ports
+          http_access deny CONNECT !SSL_ports
+          http_access allow vpc_network
+          http_access deny all
+      notify: Restart Squid
+
+    - name: Ensure Squid is enabled and running
+      ansible.builtin.service:
+        name: squid
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Restart Squid
+      ansible.builtin.service:
+        name: squid
+        state: restarted
+
+- name: Configure workers to use the controller Squid proxy
+  hosts: workers
+  become: true
+  vars:
+    squid_proxy_url: "http://10.0.14.32:{{ squid_port }}"
+  tasks:
+    - name: Configure proxy environment variables
+      ansible.builtin.lineinfile:
+        path: /etc/environment
+        regexp: "^{{ item.name }}="
+        line: '{{ item.name }}="{{ item.value }}"'
+        create: true
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - name: http_proxy
+          value: "{{ squid_proxy_url }}"
+        - name: https_proxy
+          value: "{{ squid_proxy_url }}"
+        - name: no_proxy
+          value: "{{ no_proxy_list }}"
+
+    - name: Configure apt to use the controller proxy
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/95proxies
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          Acquire::http::Proxy "{{ squid_proxy_url }}";
+          Acquire::https::Proxy "{{ squid_proxy_url }}";
