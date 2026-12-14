@@ -1,0 +1,217 @@
+---
+- name: Prepare all nodes for RKE2
+  hosts: all
+  become: true
+  tasks:
+    - name: Install RKE2 and storage prerequisites
+      ansible.builtin.apt:
+        name:
+          - curl
+          - open-iscsi
+          - nfs-common
+          - apparmor
+        state: present
+        update_cache: true
+
+    - name: Disable swap for the current boot
+      ansible.builtin.command: swapoff -a
+      changed_when: false
+
+    - name: Load required kernel modules
+      ansible.builtin.command: "modprobe {{ item }}"
+      loop:
+        - overlay
+        - br_netfilter
+      changed_when: false
+
+    - name: Persist required kernel modules across reboots
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/rke2.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          overlay
+          br_netfilter
+
+    - name: Configure Kubernetes networking sysctl values
+      ansible.builtin.sysctl:
+        name: "{{ item.name }}"
+        value: "1"
+        state: present
+        sysctl_file: /etc/sysctl.d/90-rke2.conf
+        reload: true
+      loop:
+        - name: net.ipv4.ip_forward
+        - name: net.bridge.bridge-nf-call-iptables
+
+- name: Install and configure the RKE2 server
+  hosts: controller
+  become: true
+  tasks:
+    - name: Create the RKE2 configuration directory
+      ansible.builtin.file:
+        path: /etc/rancher/rke2
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Configure the RKE2 server
+      ansible.builtin.copy:
+        dest: /etc/rancher/rke2/config.yaml
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          token: "{{ rke2_token }}"
+          cni: "{{ rke2_cni }}"
+          disable:
+            - rke2-ingress-nginx
+            - rke2-traefik
+          tls-san:
+            - "{{ ansible_host }}"
+            - "{{ private_ip }}"
+
+    - name: Create the RKE2 server manifests directory
+      ansible.builtin.file:
+        path: /var/lib/rancher/rke2/server/manifests
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Configure Cilium Ingress Controller
+      ansible.builtin.copy:
+        dest: /var/lib/rancher/rke2/server/manifests/rke2-cilium-config.yaml
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          apiVersion: helm.cattle.io/v1
+          kind: HelmChartConfig
+          metadata:
+            name: rke2-cilium
+            namespace: kube-system
+          spec:
+            valuesContent: |-
+              ingressController:
+                enabled: true
+                default: true
+
+    - name: Install the RKE2 server binary and service
+      ansible.builtin.shell:
+        cmd: set -o pipefail && curl -sfL https://get.rke2.io | sh -
+        executable: /bin/bash
+        creates: /usr/local/bin/rke2
+      environment:
+        INSTALL_RKE2_VERSION: "{{ rke2_version }}"
+
+    - name: Enable and start the RKE2 server
+      ansible.builtin.systemd:
+        name: rke2-server.service
+        enabled: true
+        state: started
+
+    - name: Wait for the RKE2 registration port
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 9345
+        state: started
+        timeout: 600
+
+    - name: Wait for the Kubernetes API port
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 6443
+        state: started
+        timeout: 600
+
+    - name: Create the local kubeconfig directory
+      ansible.builtin.file:
+        path: "{{ lookup('env', 'HOME') }}/.kube"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      become: false
+
+    - name: Fetch the RKE2 kubeconfig to the WSL machine
+      ansible.builtin.fetch:
+        src: /etc/rancher/rke2/rke2.yaml
+        dest: "{{ lookup('env', 'HOME') }}/.kube/config"
+        flat: true
+
+    - name: Set the kubeconfig API endpoint to the controller public IP
+      ansible.builtin.replace:
+        path: "{{ lookup('env', 'HOME') }}/.kube/config"
+        regexp: "https://127\\.0\\.0\\.1:6443"
+        replace: "https://{{ ansible_host }}:6443"
+      delegate_to: localhost
+      become: false
+
+    - name: Restrict local kubeconfig permissions
+      ansible.builtin.file:
+        path: "{{ lookup('env', 'HOME') }}/.kube/config"
+        state: file
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
+- name: Install and configure RKE2 agents
+  hosts: workers
+  become: true
+  vars:
+    squid_proxy_url: "http://{{ hostvars['rke2-controller']['private_ip'] }}:{{ squid_port }}"
+  tasks:
+    - name: Configure proxy environment for the RKE2 agent service
+      ansible.builtin.copy:
+        dest: /etc/default/rke2-agent
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          HTTP_PROXY="{{ squid_proxy_url }}"
+          HTTPS_PROXY="{{ squid_proxy_url }}"
+          NO_PROXY="{{ no_proxy_list }}"
+          http_proxy="{{ squid_proxy_url }}"
+          https_proxy="{{ squid_proxy_url }}"
+          no_proxy="{{ no_proxy_list }}"
+
+    - name: Create the RKE2 configuration directory
+      ansible.builtin.file:
+        path: /etc/rancher/rke2
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Configure the RKE2 agent to join the controller
+      ansible.builtin.copy:
+        dest: /etc/rancher/rke2/config.yaml
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          server: "https://{{ hostvars['rke2-controller']['private_ip'] }}:9345"
+          token: "{{ rke2_token }}"
+
+    - name: Install the RKE2 agent binary and service
+      ansible.builtin.shell:
+        cmd: set -o pipefail && curl -sfL https://get.rke2.io | sh -
+        executable: /bin/bash
+        creates: /usr/local/bin/rke2
+      environment:
+        INSTALL_RKE2_TYPE: agent
+        INSTALL_RKE2_VERSION: "{{ rke2_version }}"
+        HTTP_PROXY: "{{ squid_proxy_url }}"
+        HTTPS_PROXY: "{{ squid_proxy_url }}"
+        NO_PROXY: "{{ no_proxy_list }}"
+        http_proxy: "{{ squid_proxy_url }}"
+        https_proxy: "{{ squid_proxy_url }}"
+        no_proxy: "{{ no_proxy_list }}"
+
+    - name: Enable and start the RKE2 agent
+      ansible.builtin.systemd:
+        name: rke2-agent.service
+        enabled: true
+        state: started

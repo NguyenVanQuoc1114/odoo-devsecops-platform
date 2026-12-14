@@ -1,0 +1,7 @@
+---
+squid_port: 3128
+vpc_cidr: "10.0.0.0/16"
+no_proxy_list: "localhost,127.0.0.1,10.0.0.0/16,10.42.0.0/16,10.43.0.0/16,.cluster.local"
+rke2_version: ""
+rke2_cni: "cilium"
+rke2_token: "odoo-devsecops-rke2-cluster-secret-token"
