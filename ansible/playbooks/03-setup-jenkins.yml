@@ -1,0 +1,98 @@
+---
+- name: Setup Jenkins Server (Docker + Jenkins LTS + DevSecOps Tools)
+  hosts: jenkins
+  become: true
+
+  vars:
+    jenkins_stack_dir: /opt/jenkins
+
+  tasks:
+    - name: Install prerequisite packages for Docker
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - gnupg
+          - lsb-release
+        state: present
+        update_cache: true
+
+    - name: Create APT keyrings directory
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    - name: Download Docker official GPG key
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+
+    - name: Add Docker APT repository
+      ansible.builtin.apt_repository:
+        repo: >-
+          deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc]
+          https://download.docker.com/linux/ubuntu
+          {{ ansible_distribution_release }} stable
+        state: present
+        filename: docker
+
+    - name: Install Docker Engine and Docker Compose plugin
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+        update_cache: true
+
+    - name: Ensure Docker service is enabled and running
+      ansible.builtin.systemd:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Add ubuntu user to docker group
+      ansible.builtin.user:
+        name: ubuntu
+        groups: docker
+        append: true
+
+    - name: Create Jenkins stack directory
+      ansible.builtin.file:
+        path: "{{ jenkins_stack_dir }}"
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: "0755"
+
+    - name: Copy Jenkins Dockerfile and docker-compose.yml
+      ansible.builtin.copy:
+        src: ../../jenkins/
+        dest: "{{ jenkins_stack_dir }}/"
+        owner: ubuntu
+        group: ubuntu
+        mode: preserve
+
+    - name: Build and start Jenkins container
+      ansible.builtin.command: docker compose up -d --build
+      args:
+        chdir: "{{ jenkins_stack_dir }}"
+      register: compose_up
+      changed_when: true
+
+    - name: Wait for Jenkins Web UI port 8080 to listen
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 8080
+        delay: 5
+        timeout: 120
+
+    - name: Print Jenkins access instructions
+      ansible.builtin.debug:
+        msg:
+          - "Jenkins is up at: http://{{ ansible_host }}:8080"
+          - "Get initial admin password: ssh ubuntu@{{ ansible_host }} 'sudo docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword'"

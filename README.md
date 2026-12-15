@@ -49,3 +49,29 @@ kubectl get pods -n kube-system
 ```
 
 Không chạy playbook Chặng 2 trên cụm đã khởi tạo với CNI khác; RKE2 không hỗ trợ đổi CNI trên cụm đang chạy.
+
+## Chặng 3: Cài đặt Jenkins (Docker + DevSecOps tools) bằng Ansible
+
+Thư mục `jenkins/` chứa `Dockerfile` (Jenkins LTS JDK17 kèm Docker CLI, AWS CLI v2, `kubectl`, Helm, Trivy, Gitleaks) và `docker-compose.yml`. Playbook `ansible/playbooks/03-setup-jenkins.yml` cài Docker Engine + Compose plugin trên EC2 Jenkins rồi build và khởi chạy container Jenkins ở cổng `8080`.
+
+### Điều kiện trước khi chạy
+
+- Đã `terraform apply` từ repo `odoo-devsecops-infra` để tạo EC2 Jenkins (Public Subnet) và mở TCP `22`, `8080` trên `jenkins-sg`.
+- Bỏ comment và cập nhật `jenkins_public_ip` trong nhóm `[jenkins]` của file `ansible/inventory/hosts.ini`.
+
+### Cài đặt và xác minh
+
+Chạy từ thư mục `ansible/`:
+
+```bash
+ansible jenkins -m ping
+ansible-playbook playbooks/03-setup-jenkins.yml
+```
+
+Sau khi playbook hoàn tất:
+- Truy cập Jenkins Web UI tại `http://<JENKINS_PUBLIC_IP>:8080`.
+- Lấy mật khẩu khởi tạo ban đầu:
+
+```bash
+ssh -i ~/.ssh/keypair-rke2-cluster.pem ubuntu@<JENKINS_PUBLIC_IP> "sudo docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword"
+```
