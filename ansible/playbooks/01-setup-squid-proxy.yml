@@ -19,9 +19,9 @@
           http_port {{ squid_port }}
 
           acl vpc_network src {{ vpc_cidr }}
-          acl SSL_ports port 443
-          acl Safe_ports port 80
-          acl Safe_ports port 443
+          acl SSL_ports port {{ squid_https_port }}
+          acl Safe_ports port {{ squid_http_port }}
+          acl Safe_ports port {{ squid_https_port }}
           acl CONNECT method CONNECT
 
           http_access deny !Safe_ports
@@ -45,8 +45,6 @@
 - name: Configure workers to use the controller Squid proxy
   hosts: workers
   become: true
-  vars:
-    squid_proxy_url: "http://10.0.14.32:{{ squid_port }}"
   tasks:
     - name: Configure proxy environment variables
       ansible.builtin.lineinfile:

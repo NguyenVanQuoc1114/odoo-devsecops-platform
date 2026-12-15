@@ -1,0 +1,66 @@
+---
+- name: Chặng 3 - Chuẩn bị node cho Longhorn
+  hosts: all
+  become: true
+  tasks:
+    - name: Cài đặt các package chuẩn bị cho Longhorn
+      ansible.builtin.apt:
+        name:
+          - open-iscsi
+          - nfs-common
+          - curl
+          - util-linux
+        state: present
+        update_cache: true
+
+    - name: Đảm bảo service iscsid đang chạy và enable khi khởi động
+      ansible.builtin.service:
+        name: iscsid
+        enabled: true
+        state: started
+
+- name: Chặng 3 - Cài đặt Longhorn bằng Helm
+  hosts: localhost
+  connection: local
+  vars:
+    kubeconfig_path: "{{ lookup('env', 'HOME') }}/.kube/config"
+  tasks:
+    - name: Thêm Helm repo Longhorn
+      ansible.builtin.command:
+        argv:
+          - helm
+          - repo
+          - add
+          - longhorn
+          - https://charts.longhorn.io
+          - --force-update
+      changed_when: false
+
+    - name: Cập nhật Helm repo cache
+      ansible.builtin.command:
+        argv:
+          - helm
+          - repo
+          - update
+      changed_when: false
+
+    - name: Cài đặt hoặc cập nhật Longhorn
+      ansible.builtin.command:
+        argv:
+          - helm
+          - upgrade
+          - --install
+          - longhorn
+          - longhorn/longhorn
+          - --namespace
+          - "{{ longhorn_namespace }}"
+          - --create-namespace
+          - --set
+          - "defaultSettings.defaultReplicaCount={{ longhorn_replica_count }}"
+          - --set
+          - persistence.defaultClass=true
+          - --set
+          - "persistence.defaultClassReplicaCount={{ longhorn_replica_count }}"
+          - --wait
+          - --kubeconfig
+          - "{{ kubeconfig_path }}"
