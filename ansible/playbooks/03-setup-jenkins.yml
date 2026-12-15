@@ -1,5 +1,5 @@
 ---
-- name: Setup Jenkins Server (Docker + Jenkins LTS + DevSecOps Tools)
+- name: Setup Jenkins & SonarQube Server (Docker + DevSecOps Tools)
   hosts: jenkins
   become: true
 
@@ -7,6 +7,20 @@
     jenkins_stack_dir: /opt/jenkins
 
   tasks:
+    - name: Configure vm.max_map_count for SonarQube
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/99-sonarqube.conf
+        content: "vm.max_map_count=524288\n"
+        owner: root
+        group: root
+        mode: "0644"
+      register: sonarqube_sysctl
+
+    - name: Apply sysctl settings for SonarQube
+      ansible.builtin.command: sysctl -p /etc/sysctl.d/99-sonarqube.conf
+      when: sonarqube_sysctl.changed
+      changed_when: true
+
     - name: Install prerequisite packages for Docker
       ansible.builtin.apt:
         name:
@@ -69,7 +83,7 @@
         group: ubuntu
         mode: "0755"
 
-    - name: Copy Jenkins Dockerfile and docker-compose.yml
+    - name: Copy Jenkins and SonarQube stack files
       ansible.builtin.copy:
         src: ../../jenkins/
         dest: "{{ jenkins_stack_dir }}/"
@@ -77,7 +91,17 @@
         group: ubuntu
         mode: preserve
 
-    - name: Build and start Jenkins container
+    - name: Ensure .env exists from .env.example if missing
+      ansible.builtin.copy:
+        src: "{{ jenkins_stack_dir }}/.env.example"
+        dest: "{{ jenkins_stack_dir }}/.env"
+        remote_src: true
+        force: false
+        owner: ubuntu
+        group: ubuntu
+        mode: "0600"
+
+    - name: Build and start Jenkins & SonarQube containers
       ansible.builtin.command: docker compose up -d --build
       args:
         chdir: "{{ jenkins_stack_dir }}"
@@ -91,8 +115,16 @@
         delay: 5
         timeout: 120
 
-    - name: Print Jenkins access instructions
+    - name: Wait for SonarQube Web UI port 9000 to listen
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 9000
+        delay: 10
+        timeout: 180
+
+    - name: Print Jenkins and SonarQube access instructions
       ansible.builtin.debug:
         msg:
           - "Jenkins is up at: http://{{ ansible_host }}:8080"
-          - "Get initial admin password: ssh ubuntu@{{ ansible_host }} 'sudo docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword'"
+          - "SonarQube is up at: http://{{ ansible_host }}:9000 (default login: admin / admin)"
+          - "Get Jenkins initial password: ssh ubuntu@{{ ansible_host }} 'sudo docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword'"

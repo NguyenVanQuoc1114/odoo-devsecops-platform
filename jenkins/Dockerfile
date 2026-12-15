@@ -1,4 +1,4 @@
-FROM jenkins/jenkins:lts-jdk17
+FROM jenkins/jenkins:lts-jdk21
 
 USER root
 
@@ -44,5 +44,18 @@ RUN curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEA
     && tar -xzf /tmp/gitleaks.tar.gz -C /usr/local/bin gitleaks \
     && chmod +x /usr/local/bin/gitleaks \
     && rm -f /tmp/gitleaks.tar.gz
+
+# SonarScanner CLI (gửi mã nguồn tới SonarQube)
+ARG SONAR_SCANNER_VERSION=6.2.1.4610
+RUN curl -fsSL "https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-${SONAR_SCANNER_VERSION}-linux-x64.zip" -o /tmp/sonar-scanner.zip \
+    && unzip -q /tmp/sonar-scanner.zip -d /opt \
+    && ln -s "/opt/sonar-scanner-${SONAR_SCANNER_VERSION}-linux-x64/bin/sonar-scanner" /usr/local/bin/sonar-scanner \
+    && rm -f /tmp/sonar-scanner.zip
+
+# Checkov (quét IaC: Dockerfile, Kubernetes/Helm manifests, Terraform)
+RUN python3 -m venv /opt/checkov \
+    && /opt/checkov/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/checkov/bin/pip install --no-cache-dir checkov \
+    && ln -s /opt/checkov/bin/checkov /usr/local/bin/checkov
 
 USER jenkins

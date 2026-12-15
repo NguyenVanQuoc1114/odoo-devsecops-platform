@@ -50,13 +50,14 @@ kubectl get pods -n kube-system
 
 Không chạy playbook Chặng 2 trên cụm đã khởi tạo với CNI khác; RKE2 không hỗ trợ đổi CNI trên cụm đang chạy.
 
-## Chặng 3: Cài đặt Jenkins (Docker + DevSecOps tools) bằng Ansible
+## Chặng 3: Cài đặt Jenkins & SonarQube (Docker + DevSecOps tools) bằng Ansible
 
-Thư mục `jenkins/` chứa `Dockerfile` (Jenkins LTS JDK17 kèm Docker CLI, AWS CLI v2, `kubectl`, Helm, Trivy, Gitleaks) và `docker-compose.yml`. Playbook `ansible/playbooks/03-setup-jenkins.yml` cài Docker Engine + Compose plugin trên EC2 Jenkins rồi build và khởi chạy container Jenkins ở cổng `8080`.
+Thư mục `jenkins/` chứa `Dockerfile` (Jenkins LTS JDK21 kèm Docker CLI, AWS CLI v2, `kubectl`, Helm, Trivy, Gitleaks, `sonar-scanner`, Checkov) và `docker-compose.yml` (Jenkins + SonarQube Community Build + PostgreSQL 15). Playbook `ansible/playbooks/03-setup-jenkins.yml` cấu hình `vm.max_map_count=524288`, cài Docker Engine + Compose plugin trên EC2 Jenkins rồi build và khởi chạy stack ở cổng `8080` (Jenkins) và `9000` (SonarQube).
 
 ### Điều kiện trước khi chạy
 
-- Đã `terraform apply` từ repo `odoo-devsecops-infra` để tạo EC2 Jenkins (Public Subnet) và mở TCP `22`, `8080` trên `jenkins-sg`.
+- Đã `terraform apply` từ repo `odoo-devsecops-infra` để tạo EC2 Jenkins (Public Subnet) với key pair `keypair-ci-cd-instance` và mở TCP `22`, `8080`, `9000` trên `jenkins-sg`.
+- Đảm bảo private key tồn tại tại `~/.ssh/keypair-ci-cd-instance.pem` (`chmod 400`).
 - Bỏ comment và cập nhật `jenkins_public_ip` trong nhóm `[jenkins]` của file `ansible/inventory/hosts.ini`.
 
 ### Cài đặt và xác minh
@@ -70,8 +71,9 @@ ansible-playbook playbooks/03-setup-jenkins.yml
 
 Sau khi playbook hoàn tất:
 - Truy cập Jenkins Web UI tại `http://<JENKINS_PUBLIC_IP>:8080`.
-- Lấy mật khẩu khởi tạo ban đầu:
+- Truy cập SonarQube Web UI tại `http://<JENKINS_PUBLIC_IP>:9000` (tài khoản mặc định `admin` / `admin`; từ trong Jenkins pipeline gọi nội bộ qua `http://sonarqube:9000`).
+- Lấy mật khẩu khởi tạo ban đầu của Jenkins:
 
 ```bash
-ssh -i ~/.ssh/keypair-rke2-cluster.pem ubuntu@<JENKINS_PUBLIC_IP> "sudo docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword"
+ssh -i ~/.ssh/keypair-ci-cd-instance.pem ubuntu@<JENKINS_PUBLIC_IP> "sudo docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword"
 ```
