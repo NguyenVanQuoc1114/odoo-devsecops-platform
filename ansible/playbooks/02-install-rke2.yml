@@ -70,8 +70,8 @@
             - rke2-ingress-nginx
             - rke2-traefik
           tls-san:
-            - "{{ ansible_host }}"
-            - "{{ private_ip }}"
+            - "{{ controller_public_ip }}"
+            - "{{ controller_private_ip }}"
 
     - name: Create the RKE2 server manifests directory
       ansible.builtin.file:
@@ -101,7 +101,7 @@
 
     - name: Install the RKE2 server binary and service
       ansible.builtin.shell:
-        cmd: set -o pipefail && curl -sfL https://get.rke2.io | sh -
+        cmd: set -o pipefail && curl -sfL {{ rke2_install_url }} | sh -
         executable: /bin/bash
         creates: /usr/local/bin/rke2
       environment:
@@ -116,14 +116,14 @@
     - name: Wait for the RKE2 registration port
       ansible.builtin.wait_for:
         host: 127.0.0.1
-        port: 9345
+        port: "{{ rke2_server_port }}"
         state: started
         timeout: 600
 
     - name: Wait for the Kubernetes API port
       ansible.builtin.wait_for:
         host: 127.0.0.1
-        port: 6443
+        port: "{{ rke2_api_port }}"
         state: started
         timeout: 600
 
@@ -144,8 +144,8 @@
     - name: Set the kubeconfig API endpoint to the controller public IP
       ansible.builtin.replace:
         path: "{{ lookup('env', 'HOME') }}/.kube/config"
-        regexp: "https://127\\.0\\.0\\.1:6443"
-        replace: "https://{{ ansible_host }}:6443"
+        regexp: "https://127\\.0\\.0\\.1:{{ rke2_api_port }}"
+        replace: "https://{{ controller_public_ip }}:{{ rke2_api_port }}"
       delegate_to: localhost
       become: false
 
@@ -160,8 +160,6 @@
 - name: Install and configure RKE2 agents
   hosts: workers
   become: true
-  vars:
-    squid_proxy_url: "http://{{ hostvars['rke2-controller']['private_ip'] }}:{{ squid_port }}"
   tasks:
     - name: Configure proxy environment for the RKE2 agent service
       ansible.builtin.copy:
@@ -192,12 +190,12 @@
         group: root
         mode: "0600"
         content: |
-          server: "https://{{ hostvars['rke2-controller']['private_ip'] }}:9345"
+          server: "https://{{ controller_private_ip }}:{{ rke2_server_port }}"
           token: "{{ rke2_token }}"
 
     - name: Install the RKE2 agent binary and service
       ansible.builtin.shell:
-        cmd: set -o pipefail && curl -sfL https://get.rke2.io | sh -
+        cmd: set -o pipefail && curl -sfL {{ rke2_install_url }} | sh -
         executable: /bin/bash
         creates: /usr/local/bin/rke2
       environment:

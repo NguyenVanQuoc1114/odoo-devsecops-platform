@@ -1,0 +1,26 @@
+# Private keys and certificates
+*.pem
+*.key
+*.crt
+*.p12
+
+# Kubeconfig and environment files
+kubeconfig
+*.kubeconfig
+.env
+.env.*
+!.env.example
+
+# Kubernetes/Helm secrets and local values
+*secret*.yaml
+*secret*.yml
+secrets.yaml
+values.local.yaml
+values.prod.yaml
+!*.example.yaml
+!*.example.yml
+
+# Ansible and operating-system temporary files
+*.retry
+.DS_Store
+Thumbs.db
