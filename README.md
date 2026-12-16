@@ -21,6 +21,8 @@
 │   │       └── secrets.example.yaml
 │   ├── odoo/                             # Định hướng mở rộng
 │   └── argocd/                           # Định hướng mở rộng
+├── local-scripts/                         # Script hỗ trợ chạy cục bộ
+│   └── sync-ip.sh.example                 # Đồng bộ IP và làm mới chứng chỉ RKE2
 └── README.md
 ```
 
@@ -61,6 +63,20 @@ ansible_ssh_common_args='-o ProxyCommand="ssh -i ~/.ssh/keypair-rke2-cluster.pem
    ```
 
    Cách này giữ nguyên mã nguồn trong `playbooks/` và tách dữ liệu cấu hình giữa các cụm.
+
+## Đồng bộ Public IP và làm mới chứng chỉ RKE2
+
+Với EC2 Controller không dùng Elastic IP, mỗi lần Stop/Start có thể làm thay đổi Public IP. Sau khi Controller khởi động, từ thư mục gốc repo, tạo bản script cục bộ, cấp quyền chạy và thực thi:
+
+```bash
+cp local-scripts/sync-ip.sh.example local-scripts/sync-ip.sh
+chmod +x local-scripts/sync-ip.sh
+./local-scripts/sync-ip.sh
+```
+
+Script lấy Public IP của đúng một EC2 đang chạy theo tag `Name`, cập nhật endpoint trong kubeconfig và `ansible/inventory/hosts.ini`, xóa Secret `k3s-serving`, cập nhật `tls-san` rồi xóa các serving cert cũ và khởi động lại `rke2-server`. Cần có AWS CLI với quyền đọc thông tin EC2, `kubectl`, SSH key và kubeconfig hợp lệ; máy Controller cần Python 3 và quyền `sudo` không tương tác. Có thể tùy biến các giá trị mặc định bằng biến môi trường, gồm `AWS_REGION`, `CONTROLLER_TAG_NAME`, `CONTROLLER_PRIVATE_IP`, `SSH_USER`, `SSH_KEY_PATH`, `KUBECONFIG_PATH` và `INVENTORY_PATH`.
+
+Thao tác xóa cert và restart có thể làm Kubernetes API tạm gián đoạn. Chỉ chạy sau khi xác nhận tag AWS trỏ đúng Controller và kubeconfig/inventory là của cụm cần cập nhật. Script mẫu được giữ trong Git; bản tùy chỉnh `sync-ip.sh` bị `.gitignore` bỏ qua và không nên commit.
 
 ## Chặng 1: Cài đặt Squid Proxy bằng Ansible
 

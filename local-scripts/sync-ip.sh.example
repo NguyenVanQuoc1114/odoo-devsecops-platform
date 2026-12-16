@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+AWS_REGION="${AWS_REGION:-ap-southeast-2}"
+CONTROLLER_TAG_NAME="${CONTROLLER_TAG_NAME:-odoo-devsecops-g14-controller}"
+CONTROLLER_PRIVATE_IP="${CONTROLLER_PRIVATE_IP:-10.0.14.82}"
+SSH_USER="${SSH_USER:-ubuntu}"
+SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.ssh/keypair-rke2-cluster.pem}"
+KUBECONFIG_PATH="${KUBECONFIG_PATH:-$HOME/.kube/config}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+INVENTORY_PATH="${INVENTORY_PATH:-$SCRIPT_DIR/../ansible/inventory/hosts.ini}"
+# 1. Find the running Controller and validate the addresses.
+OLD_IP="$(sed -nE 's/^rke2-controller ansible_host=([^[:space:]]+).*/\1/p' "$INVENTORY_PATH")"
+[[ "$OLD_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || { echo "Controller IP missing in inventory" >&2; exit 1; }
+[[ "$CONTROLLER_PRIVATE_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || { echo "Invalid Controller private IP" >&2; exit 1; }
+NEW_IP="$(aws ec2 describe-instances --region "$AWS_REGION" --filters "Name=tag:Name,Values=$CONTROLLER_TAG_NAME" "Name=instance-state-name,Values=running" --query 'Reservations[].Instances[].PublicIpAddress' --output text)" || { echo "AWS lookup failed" >&2; exit 1; }
+[[ "$NEW_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || { echo "Controller Public IP is empty, None, or ambiguous: $NEW_IP" >&2; exit 1; }
+# 2. Update the kubeconfig endpoint and Ansible inventory.
+OLD_IP_RE="${OLD_IP//./\\.}"
+sed -i -E "s#(server: https://)$OLD_IP_RE(:6443)#\\1$NEW_IP\\2#g" "$KUBECONFIG_PATH"
+sed -i -E "/^rke2-controller[[:space:]]/ s/(ansible_host=)[^[:space:]]+/\\1$NEW_IP/" "$INVENTORY_PATH"
+# 3. Delete the serving Secret while verifying TLS against the private IP.
+kubectl --kubeconfig "$KUBECONFIG_PATH" --tls-server-name "$CONTROLLER_PRIVATE_IP" -n kube-system delete secret k3s-serving --ignore-not-found=true
+# 4. Refresh Controller TLS and restart RKE2.
+ssh -i "$SSH_KEY_PATH" "$SSH_USER@$NEW_IP" "sudo -n bash -s -- '$NEW_IP' '$CONTROLLER_PRIVATE_IP'" <<'REMOTE'
+set -euo pipefail
+NEW_IP="$1"; CONTROLLER_PRIVATE_IP="$2"; CONFIG=/etc/rancher/rke2/config.yaml
+PRIVATE_IP_RE="${CONTROLLER_PRIVATE_IP//./\\.}"
+sed -i -E "/^[[:space:]]*tls-san:/,/^[^[:space:]#]/ { /$PRIVATE_IP_RE/! s|^([[:space:]]*-[[:space:]]*)[0-9]{1,3}(\.[0-9]{1,3}){3}([[:space:]]*(#.*)?)$|\\1$NEW_IP\\3|; }" "$CONFIG"
+rm -f /var/lib/rancher/rke2/server/tls/serving-kube-apiserver.* /var/lib/rancher/rke2/server/tls/dynamic-cert.json
+systemctl restart rke2-server
+REMOTE
