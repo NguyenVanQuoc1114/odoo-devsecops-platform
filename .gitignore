@@ -9,7 +9,6 @@ kubeconfig
 *.kubeconfig
 .env
 .env.*
-!.env.example
 
 # Kubernetes/Helm secrets and local values
 *secret*.yaml
