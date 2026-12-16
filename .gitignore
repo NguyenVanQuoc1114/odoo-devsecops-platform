@@ -23,3 +23,7 @@ values.prod.yaml
 *.retry
 .DS_Store
 Thumbs.db
+
+# Local scripts: keep distributable examples, ignore customized scripts
+local-scripts/*.sh
+!local-scripts/*.sh.example
