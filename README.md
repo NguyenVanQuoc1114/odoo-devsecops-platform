@@ -15,11 +15,11 @@
 │       ├── 02-install-rke2.yml           # RKE2 và Cilium
 │       └── 03-install-longhorn.yml       # Longhorn Persistent Storage
 ├── k8s-resources/                        # Tài nguyên triển khai trên Kubernetes
+│   ├── charts/                           # Helm chart gốc tải về để tham khảo cục bộ; .gitignore bỏ qua
 │   ├── monitoring/
 │   │   └── kube-prometheus-stack/
 │   │       ├── values.yaml
 │   │       └── secrets.example.yaml
-│   ├── odoo/                             # Định hướng mở rộng
 │   └── argocd/                           # Định hướng mở rộng
 ├── local-scripts/                         # Script hỗ trợ chạy cục bộ
 │   └── sync-ip.sh.example                 # Đồng bộ IP và làm mới chứng chỉ RKE2
@@ -27,7 +27,7 @@
 ```
 
 - `ansible/` quản lý cài đặt hạ tầng và các dịch vụ nền của cụm: Squid Proxy, RKE2/Cilium và Longhorn.
-- `k8s-resources/` chứa cấu hình/tài nguyên triển khai trên Kubernetes, hiện có `k8s-resources/monitoring/kube-prometheus-stack/`; có thể mở rộng thêm `odoo/` và `argocd/`.
+- `k8s-resources/` chứa cấu hình/tài nguyên triển khai trên Kubernetes; ứng dụng Odoo được quản lý trong repository riêng. Thư mục `charts/` dành cho các Helm chart gốc tải về để tham khảo cục bộ và được `.gitignore` bỏ qua; `monitoring/kube-prometheus-stack/` chứa values và Secret mẫu.
 
 ## Lưu ý cấu hình `hosts.ini`, Bảo mật & Mở rộng quy mô (Scaling)
 
@@ -49,7 +49,7 @@ ansible_ssh_common_args='-o ProxyCommand="ssh -i ~/.ssh/keypair-rke2-cluster.pem
 
 - Nếu không dùng Elastic IP, cập nhật `<CONTROLLER_PUBLIC_IP>` khi EC2 khởi động lại và public IP thay đổi.
 - Giới hạn quyền private key bằng `chmod 400 ~/.ssh/keypair-rke2-cluster.pem`; tuyệt đối không commit private key lên GitHub.
-- Sao chép `secrets.example.yaml` thành `secrets.yaml` riêng rồi điền mật khẩu/token thật. `.gitignore` chặn file Secret thật và giữ lại các file `*.example.yaml`/`*.example.yml` làm mẫu. Không đưa secret thật vào file mẫu. Lưu ý `.gitignore` không tự bỏ theo dõi file đã được Git track trước đó; hãy kiểm tra các Secret từng được thêm vào repository trước khi push.
+- Chỉ dùng `secrets.example.yaml` làm mẫu; không điền hay lưu mật khẩu/token thật trong file này hoặc trong Git. Với Grafana, tạo Secret trực tiếp bằng CLI như hướng dẫn ở mục Triển khai kube-prometheus-stack. `.gitignore` chặn các file Secret riêng và giữ lại các file `*.example.yaml`/`*.example.yml` làm mẫu. Lưu ý `.gitignore` không tự bỏ theo dõi file đã được Git track trước đó; hãy kiểm tra các Secret từng được thêm vào repository trước khi push.
 
 ### Mở rộng quy mô
 
@@ -142,14 +142,39 @@ Playbook cài các gói phụ thuộc Longhorn và bật `iscsid` trên các nod
 
 ### Triển khai kube-prometheus-stack
 
-Các lệnh sau chạy từ thư mục gốc của repository. Tạo Secret Grafana từ mẫu `k8s-resources/monitoring/kube-prometheus-stack/secrets.example.yaml` sau khi thay giá trị mật khẩu mẫu. Sau đó triển khai chart phiên bản `96.2.2`:
+Các lệnh sau chạy từ thư mục gốc của repository. Không điền mật khẩu thật vào `secrets.example.yaml` hoặc `values.yaml`; tạo Secret trực tiếp từ Bash bằng cách nhập mật khẩu ẩn. Đảm bảo không bật shell tracing (`set -x`) khi nhập secret:
 
 ```bash
 kubectl create namespace monitoring
-kubectl apply -f k8s-resources/monitoring/kube-prometheus-stack/secrets.example.yaml
+read -r -s -p "Grafana admin password: " GRAFANA_PASS
+printf '\n'
+kubectl create secret generic grafana-admin-secret \
+  --namespace monitoring \
+  --from-literal=admin-user=admin \
+  --from-file=admin-password=<(printf "%s" "$GRAFANA_PASS")
+unset GRAFANA_PASS
+```
+
+Cài chart phiên bản `96.2.2` từ Artifact Hub theo một trong hai cách:
+
+**Cách 1 — Helm repository:** thêm repository, cập nhật metadata và tải chart đã giải nén vào `k8s-resources/charts/` để đối chiếu `values.yaml` gốc cục bộ. Thư mục này bị `.gitignore` bỏ qua; `helm repo update` có thể dùng sau này để làm mới metadata của repository.
+
+```bash
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo update
-helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
+helm pull prometheus-community/kube-prometheus-stack \
+  --version 96.2.2 \
+  --untar \
+  --untardir k8s-resources/charts
+helm upgrade --install kube-prometheus-stack k8s-resources/charts/kube-prometheus-stack \
+  --namespace monitoring \
+  -f k8s-resources/monitoring/kube-prometheus-stack/values.yaml
+```
+
+**Cách 2 — OCI Registry:** cài trực tiếp từ OCI Registry, không cần tải chart vào repository:
+
+```bash
+helm upgrade --install kube-prometheus-stack oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
   --namespace monitoring \
   --version 96.2.2 \
   -f k8s-resources/monitoring/kube-prometheus-stack/values.yaml

@@ -1,6 +1,12 @@
-# Chart: prometheus-community/kube-prometheus-stack | Version: 96.2.2
+# Source: Artifact Hub - https://artifacthub.io/packages/helm/prometheus-community/kube-prometheus-stack
+# Chart: prometheus-community/kube-prometheus-stack
+# Version: 96.2.2
+
+prometheusOperator:
+  enabled: true
 
 prometheus:
+  enabled: true
   prometheusSpec:
     storageSpec:
       volumeClaimTemplate:
@@ -10,9 +16,10 @@ prometheus:
             - ReadWriteOnce
           resources:
             requests:
-              storage: 20Gi
+              storage: 10Gi
 
 alertmanager:
+  enabled: true
   alertmanagerSpec:
     storage:
       volumeClaimTemplate:
@@ -22,9 +29,10 @@ alertmanager:
             - ReadWriteOnce
           resources:
             requests:
-              storage: 5Gi
+              storage: 2Gi
 
 grafana:
+  enabled: true
   persistence:
     enabled: true
     storageClassName: longhorn
@@ -33,3 +41,11 @@ grafana:
     size: 5Gi
   admin:
     existingSecret: grafana-admin-secret
+    userKey: admin-user
+    passwordKey: admin-password
+
+nodeExporter:
+  enabled: true
+
+kubeStateMetrics:
+  enabled: true
