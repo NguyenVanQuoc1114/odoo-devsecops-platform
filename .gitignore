@@ -10,7 +10,7 @@ kubeconfig
 .env
 .env.*
 
-# Kubernetes/Helm secrets and local values
+# Kubernetes/Helm secrets and local values also other developers Helm charts
 *secret*.yaml
 *secret*.yml
 secrets.yaml
@@ -18,6 +18,8 @@ values.local.yaml
 values.prod.yaml
 !*.example.yaml
 !*.example.yml
+k8s-resources/charts/
+
 
 # Ansible and operating-system temporary files
 *.retry
