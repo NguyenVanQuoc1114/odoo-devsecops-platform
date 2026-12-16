@@ -7,7 +7,7 @@
 ├── ansible/                              # Cài đặt và cấu hình hạ tầng cụm
 │   ├── ansible.cfg
 │   ├── inventory/
-│   │   ├── hosts.ini
+│   │   ├── hosts.ini.example
 │   │   └── group_vars/
 │   │       └── all.yml
 │   └── playbooks/
@@ -31,19 +31,13 @@
 
 ## Lưu ý cấu hình `hosts.ini`, Bảo mật & Mở rộng quy mô (Scaling)
 
-Cập nhật `ansible/inventory/hosts.ini` theo mẫu sau. Thay các placeholder IP bằng địa chỉ hiện tại của EC2:
+Trước khi chạy playbook, tạo inventory cục bộ từ file mẫu rồi thay các placeholder bằng địa chỉ IP hiện tại của EC2:
 
-```ini
-[controller]
-rke2-controller ansible_host=<CONTROLLER_PUBLIC_IP> private_ip=<CONTROLLER_PRIVATE_IP>
-
-[workers]
-rke2-worker1 ansible_host=<WORKER_1_PRIVATE_IP>
-rke2-worker2 ansible_host=<WORKER_2_PRIVATE_IP>
-
-[workers:vars]
-ansible_ssh_common_args='-o ProxyCommand="ssh -i ~/.ssh/keypair-rke2-cluster.pem -W %h:%p ubuntu@{{ controller_public_ip }}"'
+```bash
+cp ansible/inventory/hosts.ini.example ansible/inventory/hosts.ini
 ```
+
+Điền IP thật chỉ vào `ansible/inventory/hosts.ini`. File `hosts.ini` được `.gitignore` bỏ qua; chỉ commit file mẫu `hosts.ini.example`, không commit inventory chứa địa chỉ hạ tầng thật. Nếu inventory thật từng được Git theo dõi trước đó, `.gitignore` không tự ngừng theo dõi file đó — cần xác nhận trạng thái trước khi push.
 
 ### Bảo mật truy cập và Secrets
 

@@ -1,0 +1,9 @@
+[controller]
+rke2-controller ansible_host=<CONTROLLER_PUBLIC_IP> private_ip=<CONTROLLER_PRIVATE_IP>
+
+[workers]
+rke2-worker1 ansible_host=<WORKER_1_PRIVATE_IP>
+rke2-worker2 ansible_host=<WORKER_2_PRIVATE_IP>
+
+[workers:vars]
+ansible_ssh_common_args='-o ProxyCommand="ssh -i ~/.ssh/keypair-rke2-cluster.pem -W %h:%p ubuntu@{{ controller_public_ip }}"'

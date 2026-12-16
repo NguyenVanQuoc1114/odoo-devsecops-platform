@@ -21,6 +21,10 @@ values.prod.yaml
 k8s-resources/charts/
 
 
+# Ansible inventory with real infrastructure addresses; retain the example template
+ansible/inventory/*.ini
+!ansible/inventory/*.ini.example
+
 # Ansible and operating-system temporary files
 *.retry
 .DS_Store
