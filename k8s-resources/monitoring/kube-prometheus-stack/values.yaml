@@ -7,6 +7,20 @@ prometheusOperator:
 
 prometheus:
   enabled: true
+  ingress:
+    enabled: true
+    ingressClassName: cilium
+    annotations:
+      cert-manager.io/cluster-issuer: selfsigned-issuer
+    hosts:
+      - prometheus.monitoring.local
+    paths:
+      - /
+    pathType: Prefix
+    tls:
+      - secretName: prometheus-tls
+        hosts:
+          - prometheus.monitoring.local
   prometheusSpec:
     storageSpec:
       volumeClaimTemplate:
@@ -20,7 +34,55 @@ prometheus:
 
 alertmanager:
   enabled: true
+  config:
+    global:
+      smtp_smarthost: 'smtp.gmail.com:587'
+      smtp_from: '<YOUR_GMAIL_ADDRESS>@gmail.com'
+      smtp_auth_username: '<YOUR_GMAIL_ADDRESS>@gmail.com'
+      smtp_auth_password_file: '/etc/alertmanager/secrets/alertmanager-notifications-secret/smtp-password'
+      smtp_require_tls: true
+      slack_api_url_file: '/etc/alertmanager/secrets/alertmanager-notifications-secret/slack-api-url'
+    route:
+      group_by: ['alertname', 'namespace']
+      group_wait: 10s
+      group_interval: 30s
+      repeat_interval: 1h
+      receiver: 'null'
+      routes:
+        - matchers:
+            - notify = "slack-email"
+          receiver: 'slack-and-email'
+    receivers:
+      - name: 'null'
+      - name: 'slack-and-email'
+        slack_configs:
+          - channel: '#alert-manager'
+            send_resolved: true
+        email_configs:
+          - to: '<YOUR_GMAIL_ADDRESS>@gmail.com'
+            send_resolved: true
+
+  ingress:
+    enabled: true
+    ingressClassName: cilium
+    annotations:
+      cert-manager.io/cluster-issuer: selfsigned-issuer
+    hosts:
+      - alertmanager.monitoring.local
+    paths:
+      - /
+    pathType: Prefix
+    tls:
+      - secretName: alertmanager-tls
+        hosts:
+          - alertmanager.monitoring.local
   alertmanagerSpec:
+    secrets:
+      - alertmanager-notifications-secret
+    nodeSelector:
+      kubernetes.io/hostname: rke2-controller
+    tolerations:
+      - operator: Exists
     storage:
       volumeClaimTemplate:
         spec:
@@ -33,6 +95,19 @@ alertmanager:
 
 grafana:
   enabled: true
+  ingress:
+    enabled: true
+    ingressClassName: cilium
+    annotations:
+      cert-manager.io/cluster-issuer: selfsigned-issuer
+    hosts:
+      - grafana.monitoring.local
+    path: /
+    pathType: Prefix
+    tls:
+      - secretName: grafana-tls
+        hosts:
+          - grafana.monitoring.local
   persistence:
     enabled: true
     storageClassName: longhorn

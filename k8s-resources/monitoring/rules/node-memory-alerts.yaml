@@ -1,0 +1,20 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: custom-node-memory-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: custom-node-memory-alerts
+      rules:
+        - alert: CustomNodeMemoryHigh
+          expr: ((node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes) * 100 > 80
+          for: 30s
+          labels:
+            severity: critical
+            notify: slack-email
+          annotations:
+            summary: "Node RAM utilization is above 80%"
+            description: 'Memory utilization on node {{ $labels.instance }} has exceeded 80% (current: {{ printf "%.2f" $value }}%) for 30 seconds.'
