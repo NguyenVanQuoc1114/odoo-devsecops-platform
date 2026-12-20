@@ -1,0 +1,41 @@
+# Source: Artifact Hub - https://artifacthub.io/packages/helm/sonarqube/sonarqube
+# Chart: sonarqube/sonarqube (Community Edition)
+
+community:
+  enabled: true
+monitoringPasscode: "ChangeMeSonarPasscode!"
+
+# SonarQube (Elasticsearch) yeu cau vm.max_map_count >= 524288 tren node
+initSysctl:
+  enabled: true
+
+resources:
+  requests:
+    cpu: "500m"
+    memory: "2Gi"
+  limits:
+    cpu: "2000m"
+    memory: "3Gi"
+
+persistence:
+  enabled: true
+  storageClass: "longhorn"
+  accessMode: "ReadWriteOnce"
+  size: "10Gi"
+
+postgresql:
+  enabled: true
+  persistence:
+    enabled: true
+    storageClass: "longhorn"
+    accessMode: "ReadWriteOnce"
+    size: "10Gi"
+
+ingress:
+  enabled: true
+  ingressClassName: "cilium"
+  hosts:
+    - name: "sonarqube.example.com"
+      path: "/"
+      pathType: "Prefix"
+  annotations: {}

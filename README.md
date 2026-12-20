@@ -175,3 +175,43 @@ helm upgrade --install kube-prometheus-stack oci://ghcr.io/prometheus-community/
 ```
 
 Values cơ bản cấu hình PVC của Prometheus, Alertmanager và Grafana sử dụng StorageClass `longhorn`; Grafana đọc thông tin admin từ Secret `grafana-admin-secret`. Phạm vi này chưa cấu hình Ingress, TLS hoặc Alertmanager receiver.
+
+## Chặng 4: Triển khai SonarQube & Jenkins bằng Helm trên RKE2
+
+SonarQube và Jenkins được triển khai trực tiếp vào namespace `cicd` trên cụm RKE2 (dùng `StorageClass: longhorn` và `IngressClass: cilium`).
+
+### 1. Cài đặt SonarQube
+
+```bash
+kubectl create namespace cicd
+helm repo add sonarqube https://SonarSource.github.io/helm-chart-sonarqube
+helm repo update
+helm upgrade --install sonarqube sonarqube/sonarqube \
+  --namespace cicd \
+  -f k8s-resources/sonarqube/values.yaml \
+  --wait --timeout 10m
+```
+
+### 2. Cài đặt Jenkins
+
+```bash
+helm repo add jenkins https://charts.jenkins.io
+helm repo update
+helm upgrade --install jenkins jenkins/jenkins \
+  --namespace cicd \
+  -f k8s-resources/jenkins/values.yaml \
+  --wait --timeout 10m
+```
+
+Lấy mật khẩu admin mặc định của Jenkins:
+
+```bash
+kubectl exec --namespace cicd -it svc/jenkins -c jenkins -- /bin/cat /run/secrets/additional/chart-admin-password
+```
+
+### 3. Cấu hình Credentials trên Jenkins
+
+Trong **Manage Jenkins → Credentials**, tạo các credentials sau:
+1. `dockerhub-creds` (*Username with password*): Tài khoản + Access Token Docker Hub.
+2. `rke2-kubeconfig` (*Secret file*): File kubeconfig của cụm RKE2 để deploy vào namespace `odoo`.
+3. `sonarqube-token` (*Secret text*): Token tạo từ SonarQube UI (`My Account → Security → Generate Tokens`).
