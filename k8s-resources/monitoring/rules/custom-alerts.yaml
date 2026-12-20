@@ -1,0 +1,38 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: custom-platform-app-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: custom-platform-app-alerts
+      rules:
+        - alert: PodinfoAppDown
+          expr: absent(up{job="podinfo", namespace="sample-app"}) == 1 or up{job="podinfo", namespace="sample-app"} == 0
+          for: 30s
+          labels:
+            severity: critical
+            notify: slack-email
+          annotations:
+            summary: Podinfo is unavailable
+            description: Prometheus cannot scrape the Podinfo target in namespace sample-app.
+        - alert: PodinfoHighLatency
+          expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{job="podinfo", namespace="sample-app"}[5m])) by (le)) > 0.5
+          for: 1m
+          labels:
+            severity: warning
+            notify: slack-email
+          annotations:
+            summary: Podinfo request latency is high
+            description: The 95th percentile of Podinfo HTTP request latency has exceeded 0.5 seconds for 1 minute.
+        - alert: CustomNodeCPUHigh
+          expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[2m])) * 100) > 80
+          for: 2m
+          labels:
+            severity: warning
+            notify: slack-email
+          annotations:
+            summary: Node CPU utilization is high
+            description: CPU utilization on node {{ $labels.instance }} has exceeded 80% for 2 minutes.
