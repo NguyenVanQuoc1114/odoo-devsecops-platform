@@ -9,6 +9,12 @@ monitoringPasscode: "ChangeMeSonarPasscode!"
 initSysctl:
   enabled: true
 
+# Bypass loi AppArmor signal tren containerd 2.3.7 / Ubuntu 26.04 kernel 7.0
+securityContext:
+  fsGroup: 0
+  appArmorProfile:
+    type: Unconfined
+
 resources:
   requests:
     cpu: "500m"
@@ -21,15 +27,21 @@ persistence:
   enabled: true
   storageClass: "longhorn"
   accessMode: "ReadWriteOnce"
-  size: "10Gi"
+  size: "2Gi"
 
 postgresql:
   enabled: true
+  primary:
+    podSecurityContext:
+      enabled: true
+      fsGroup: 1001
+      appArmorProfile:
+        type: Unconfined
   persistence:
     enabled: true
     storageClass: "longhorn"
     accessMode: "ReadWriteOnce"
-    size: "10Gi"
+    size: "2Gi"
 
 ingress:
   enabled: true

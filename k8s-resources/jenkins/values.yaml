@@ -9,35 +9,35 @@ controller:
 
   # Worker nodes nam trong private subnet, di Internet qua Squid Proxy tren Controller
   javaOpts: >-
-    -Dhttp.proxyHost=10.0.14.246
+    -Dhttp.proxyHost=10.0.14.82
     -Dhttp.proxyPort=3128
-    -Dhttps.proxyHost=10.0.14.246
+    -Dhttps.proxyHost=10.0.14.82
     -Dhttps.proxyPort=3128
     -Dhttp.nonProxyHosts="localhost|127.0.0.1|10.*|*.cluster.local|*.svc"
 
   containerEnv:
     - name: HTTP_PROXY
-      value: "http://10.0.14.246:3128"
+      value: "http://10.0.14.82:3128"
     - name: HTTPS_PROXY
-      value: "http://10.0.14.246:3128"
+      value: "http://10.0.14.82:3128"
     - name: NO_PROXY
       value: "localhost,127.0.0.1,10.0.0.0/16,10.42.0.0/16,10.43.0.0/16,.cluster.local,.svc"
     - name: http_proxy
-      value: "http://10.0.14.246:3128"
+      value: "http://10.0.14.82:3128"
     - name: https_proxy
-      value: "http://10.0.14.246:3128"
+      value: "http://10.0.14.82:3128"
     - name: no_proxy
       value: "localhost,127.0.0.1,10.0.0.0/16,10.42.0.0/16,10.43.0.0/16,.cluster.local,.svc"
 
   initContainerEnv:
     - name: HTTP_PROXY
-      value: "http://10.0.14.246:3128"
+      value: "http://10.0.14.82:3128"
     - name: HTTPS_PROXY
-      value: "http://10.0.14.246:3128"
+      value: "http://10.0.14.82:3128"
     - name: NO_PROXY
       value: "localhost,127.0.0.1,10.0.0.0/16,10.42.0.0/16,10.43.0.0/16,.cluster.local,.svc"
     - name: JAVA_TOOL_OPTIONS
-      value: "-Dhttp.proxyHost=10.0.14.246 -Dhttp.proxyPort=3128 -Dhttps.proxyHost=10.0.14.246 -Dhttps.proxyPort=3128"
+      value: "-Dhttp.proxyHost=10.0.14.82 -Dhttp.proxyPort=3128 -Dhttps.proxyHost=10.0.14.82 -Dhttps.proxyPort=3128"
 
   resources:
     requests:
@@ -71,7 +71,7 @@ controller:
           clouds:
             - kubernetes:
                 name: "kubernetes"
-                serverUrl: "https://kubernetes.default"
+                serverUrl: "https://kubernetes.default.svc"
                 namespace: "cicd"
                 jenkinsUrl: "http://jenkins.cicd.svc.cluster.local:8080"
                 jenkinsTunnel: "jenkins-agent.cicd.svc.cluster.local:50000"
@@ -92,7 +92,7 @@ persistence:
   enabled: true
   storageClass: "longhorn"
   accessMode: "ReadWriteOnce"
-  size: "20Gi"
+  size: "5Gi"
 
 serviceAccount:
   create: true
