@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform-monitoring-addons
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/NguyenVanQuoc1114/odoo-devsecops-platform.git
+    targetRevision: main
+    path: k8s-resources/monitoring
+    directory:
+      recurse: true
+      exclude: '{kube-prometheus-stack/*,dashboards/json/*}'
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

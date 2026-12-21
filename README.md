@@ -17,9 +17,13 @@
 │       ├── 02-install-rke2.yml           # RKE2 và Cilium
 │       └── 03-install-longhorn.yml       # Longhorn Persistent Storage
 ├── k8s-resources/                        # Tài nguyên triển khai trên Kubernetes
+│   ├── argocd/
+│   │   ├── platform-monitoring-application.yaml
+│   │   └── values.yaml
 │   ├── cert-manager/
 │   │   └── cluster-issuer.yaml           # ClusterIssuer self-signed cho TLS nội bộ
 │   ├── charts/                           # Chart tải về; được .gitignore bỏ qua
+│   │   ├── argo-cd/                      # Nội dung chart cục bộ, không liệt kê từng file
 │   │   └── kube-prometheus-stack/        # Nội dung chart cục bộ, không liệt kê từng file
 │   └── monitoring/
 │       ├── dashboards/
@@ -33,7 +37,8 @@
 │       │   └── values.yaml
 │       ├── rules/
 │       │   ├── custom-alerts.yaml
-│       │   └── node-memory-alerts.yaml
+│       │   ├── node-memory-alerts.yaml
+│       │   └── odoo-alerts.yaml
 │       ├── sample-app/
 │       │   └── podinfo.yaml
 │       └── servicemonitors/
@@ -46,7 +51,7 @@
 ```
 
 - `ansible/` quản lý cài đặt hạ tầng và các dịch vụ nền của cụm: Squid Proxy, RKE2/Cilium và Longhorn. Inventory thật `ansible/inventory/hosts.ini` có trong workspace nhưng được `.gitignore` bỏ qua; sơ đồ chỉ liệt kê file mẫu. Workspace cũng đang có chart source tại `ansible/k8s-resources/charts/cert-manager/`; quy tắc `k8s-resources/charts/` trong `.gitignore` chỉ bỏ qua thư mục chart ở gốc, không bao phủ đường dẫn dưới `ansible/`, nên cần rà soát thư mục này trước khi commit.
-- `k8s-resources/` chứa cấu hình/tài nguyên triển khai trên Kubernetes; ứng dụng Odoo được quản lý trong repository riêng. `k8s-resources/charts/` là chart tham khảo tải cục bộ và được `.gitignore` bỏ qua. Trong `monitoring/`, `dashboards/kustomization.yaml` dùng `configMapGenerator` để đóng gói các JSON thành ConfigMap cho Grafana sidecar; các thư mục còn lại lưu cấu hình chart, Podinfo, alert rules và ServiceMonitor. `longhorn-servicemonitor.yaml` hiện chỉ là file legacy có comment, không khai báo tài nguyên.
+- `k8s-resources/` chứa cấu hình/tài nguyên triển khai trên Kubernetes; `argocd/` lưu Helm values và GitOps Application chỉ dành cho Platform Add-ons (Monitoring). Ứng dụng Odoo được triển khai độc lập bởi Jenkins pipeline trong repository `odoo-app`, không do Argo CD của repository này quản lý. `k8s-resources/charts/` là chart tham khảo tải cục bộ và được `.gitignore` bỏ qua. Trong `monitoring/`, `dashboards/kustomization.yaml` dùng `configMapGenerator` để đóng gói các JSON thành ConfigMap cho Grafana sidecar; các thư mục còn lại lưu cấu hình chart, Podinfo, alert rules và ServiceMonitor. `longhorn-servicemonitor.yaml` hiện chỉ là file legacy có comment, không khai báo tài nguyên.
 - `local-scripts/sync-ip.sh.example` là bản mẫu; script tùy chỉnh `sync-ip.sh` bị `.gitignore` bỏ qua. `.gitignore` không tự ngừng theo dõi các file đã được Git track trước đó, nên kiểm tra trạng thái các file nhạy cảm trước khi push.
 
 ## Lưu ý cấu hình `hosts.ini`, Bảo mật & Mở rộng quy mô (Scaling)
@@ -298,7 +303,7 @@ helm upgrade --install kube-prometheus-stack oci://ghcr.io/prometheus-community/
   --set-string "alertmanager.config.receivers[1].email_configs[0].to=$SMTP_TO"
 ```
 
-Lệnh áp dụng thư mục `rules/` tạo cả hai tài nguyên `PrometheusRule`: `custom-alerts.yaml` chứa `PodinfoAppDown`, `PodinfoHighLatency`, `CustomNodeCPUHigh`; `node-memory-alerts.yaml` chứa `CustomNodeMemoryHigh`, đánh giá mức RAM trên 80% riêng cho từng node có node-exporter được scrape (Controller và hai Worker nếu đều có target). Các rule gắn nhãn `notify: slack-email`; matcher của Alertmanager là `notify = "slack-email"` và chuyển alert phù hợp tới receiver `slack-and-email`, gửi đến kênh Slack được đặt trong `values.yaml` và địa chỉ email truyền qua Helm `--set-string`. Trong Prometheus UI, vào **Alerts** để theo dõi trạng thái rule; kiểm tra **Status → Targets** để chắc chắn target Podinfo đã được phát hiện.
+Lệnh áp dụng thư mục `rules/` tạo cả ba tài nguyên `PrometheusRule`: `custom-alerts.yaml` chứa `PodinfoAppDown`, `PodinfoHighLatency`, `CustomNodeCPUHigh`; `node-memory-alerts.yaml` chứa `CustomNodeMemoryHigh`, đánh giá RAM trên 80% riêng cho từng node; `odoo-alerts.yaml` chứa `OdooPodNotReady` (Pod trong namespace `odoo` không Ready ít nhất 30 giây) và `OdooPodCrashLooping` (hơn 2 lần restart trong 5 phút, duy trì 1 phút). Các rule gắn nhãn `notify: slack-email`; matcher của Alertmanager là `notify = "slack-email"` và chuyển alert phù hợp tới receiver `slack-and-email`, gửi đến kênh Slack được đặt trong `values.yaml` và địa chỉ email truyền qua Helm `--set-string`. Trong Prometheus UI, vào **Alerts** để theo dõi trạng thái rule; kiểm tra **Status → Targets** để chắc chắn các target liên quan đã được phát hiện.
 
 ### Kiểm thử `PodinfoAppDown`
 
@@ -329,3 +334,50 @@ kubectl apply -k k8s-resources/monitoring/dashboards/
 ```
 
 Sidecar theo dõi ConfigMap có label này và tự nạp/cập nhật dashboard; không cần `helm upgrade` chỉ để thêm dashboard. Khi mở rộng, thêm file `.json` vào `json/` rồi khai báo file đó cùng tên ConfigMap trong `configMapGenerator` của `kustomization.yaml`. Mở Grafana và vào **Dashboards** để tìm ba dashboard theo tiêu đề `Custom - ...`. Các truy vấn node dùng nhãn `instance` từ node-exporter thay vì cố định danh sách tên node.
+
+## Argo CD và GitOps Applications
+
+### Cài Argo CD
+
+Các lệnh sau chạy từ thư mục gốc repository. `values.yaml` cấu hình Argo CD chạy đơn replica cho controller, server, repo-server và ApplicationSet, tắt `redis-ha`, bật chế độ HTTP cho server, và giữ Ingress tắt trong lúc thiết lập DNS. Cài chart Argo Helm phiên bản `10.20.12`:
+
+```bash
+helm repo add argo https://argoproj.github.io/argo-helm
+helm repo update
+helm upgrade --install argocd argo/argo-cd \
+  --namespace argocd \
+  --create-namespace \
+  --version 10.20.12 \
+  -f k8s-resources/argocd/values.yaml
+```
+
+Lấy mật khẩu admin ban đầu từ Secret của Argo CD (không đưa mật khẩu vào file hoặc Git):
+
+```bash
+kubectl -n argocd get secret argocd-initial-admin-secret \
+  -o jsonpath='{.data.password}' | base64 --decode
+printf '\n'
+```
+
+Để truy cập giao diện HTTP cục bộ bằng port-forward, chạy lệnh dưới đây rồi mở `http://localhost:8080`:
+
+```bash
+kubectl port-forward -n argocd svc/argocd-server 8080:80
+```
+
+`server.insecure: true` chỉ bật HTTP ở Argo CD server; không tự tạo Ingress hoặc mở cổng công khai. Giữ `server.ingress.enabled: false` cho tới khi cấu hình xong hostname/DNS Route 53 và Cilium Ingress; khi bật Ingress sau này, cần cấu hình TLS/đường truyền phù hợp.
+
+### Áp dụng GitOps Applications
+
+Argo CD trong repository này chỉ quản lý Platform Add-ons thông qua `platform-monitoring-application.yaml`; ứng dụng Odoo không thuộc phạm vi quản lý của Argo CD ở đây và được triển khai độc lập bởi Jenkins pipeline trong repository `odoo-app`.
+
+`platform-monitoring-application.yaml` theo dõi nhánh `main` của repository platform và tự đồng bộ manifest YAML trong `k8s-resources/monitoring`, có `prune: true` và self-heal. Chart values/secrets mẫu cùng JSON dashboard được loại khỏi phạm vi Directory source. Application manifest trỏ tới URL `origin` của repository hiện tại.
+
+**Quy trình an toàn bắt buộc:** luôn đẩy mã nguồn hoàn chỉnh cần triển khai lên nhánh chính (`main`) trước khi tạo Application bằng `kubectl apply -f k8s-resources/argocd/platform-monitoring-application.yaml`. Không áp dụng Application khi các thay đổi mong muốn chưa được push: vì `prune: true`, Argo CD có thể xem tài nguyên chưa có trong Git là không còn được khai báo và xóa nhầm chúng khỏi cluster.
+
+```bash
+git push origin main
+kubectl apply -f k8s-resources/argocd/platform-monitoring-application.yaml
+```
+
+Nguồn Monitoring được khai báo kiểu `directory` (không phải Kustomize source), nên Argo CD không chạy `configMapGenerator` trong `dashboards/kustomization.yaml`. Tiếp tục áp dụng dashboard bằng `kubectl apply -k k8s-resources/monitoring/dashboards/` như mục Câu 5; có thể chuyển chúng sang một Application dùng Kustomize riêng trong bước GitOps tiếp theo.

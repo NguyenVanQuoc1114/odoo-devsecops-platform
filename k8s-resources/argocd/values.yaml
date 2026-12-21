@@ -1,0 +1,21 @@
+# Argo CD values for a single-controller RKE2 cluster.
+configs:
+  params:
+    server.insecure: true
+
+controller:
+  replicas: 1
+
+server:
+  replicas: 1
+  ingress:
+    enabled: false
+
+repoServer:
+  replicas: 1
+
+applicationSet:
+  replicas: 1
+
+redis-ha:
+  enabled: false
