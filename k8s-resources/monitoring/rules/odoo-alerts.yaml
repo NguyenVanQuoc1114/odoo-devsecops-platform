@@ -1,0 +1,29 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: custom-odoo-app-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: custom-odoo-app-alerts
+      rules:
+        - alert: OdooPodNotReady
+          expr: sum by (pod) (kube_pod_status_ready{namespace="odoo", condition="true"}) == 0
+          for: 30s
+          labels:
+            severity: critical
+            notify: slack-email
+          annotations:
+            summary: "Pod in namespace odoo is down or not ready"
+            description: "Pod {{ $labels.pod }} in namespace odoo has been in NotReady/Down state for more than 30 seconds."
+        - alert: OdooPodCrashLooping
+          expr: increase(kube_pod_container_status_restarts_total{namespace="odoo"}[5m]) > 2
+          for: 1m
+          labels:
+            severity: warning
+            notify: slack-email
+          annotations:
+            summary: "Pod in namespace odoo is restarting frequently"
+            description: "Container {{ $labels.container }} in pod {{ $labels.pod }} (namespace odoo) has restarted more than 2 times in the last 5 minutes."
