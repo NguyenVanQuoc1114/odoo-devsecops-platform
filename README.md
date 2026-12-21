@@ -11,7 +11,6 @@
 │   │   ├── group_vars/
 │   │   │   └── all.yml
 │   │   └── hosts.ini.example             # Không đưa hosts.ini cục bộ vào sơ đồ/commit
-│   ├── k8s-resources/charts/cert-manager/ # Chart source hiện có trong workspace
 │   └── playbooks/
 │       ├── 01-setup-squid-proxy.yml      # Squid Proxy
 │       ├── 02-install-rke2.yml           # RKE2 và Cilium
@@ -43,15 +42,14 @@
 │       │   └── podinfo.yaml
 │       └── servicemonitors/
 │           ├── cert-manager-servicemonitor.yaml
-│           ├── longhorn-servicemonitor.yaml # Legacy comment-only file; no ServiceMonitor resource
 │           └── podinfo-servicemonitor.yaml
 ├── local-scripts/
 │   └── sync-ip.sh.example                 # Đồng bộ IP và làm mới chứng chỉ RKE2
 └── README.md
 ```
 
-- `ansible/` quản lý cài đặt hạ tầng và các dịch vụ nền của cụm: Squid Proxy, RKE2/Cilium và Longhorn. Inventory thật `ansible/inventory/hosts.ini` có trong workspace nhưng được `.gitignore` bỏ qua; sơ đồ chỉ liệt kê file mẫu. Workspace cũng đang có chart source tại `ansible/k8s-resources/charts/cert-manager/`; quy tắc `k8s-resources/charts/` trong `.gitignore` chỉ bỏ qua thư mục chart ở gốc, không bao phủ đường dẫn dưới `ansible/`, nên cần rà soát thư mục này trước khi commit.
-- `k8s-resources/` chứa cấu hình/tài nguyên triển khai trên Kubernetes; `argocd/` lưu Helm values và GitOps Application chỉ dành cho Platform Add-ons (Monitoring). Ứng dụng Odoo được triển khai độc lập bởi Jenkins pipeline trong repository `odoo-app`, không do Argo CD của repository này quản lý. `k8s-resources/charts/` là chart tham khảo tải cục bộ và được `.gitignore` bỏ qua. Trong `monitoring/`, `dashboards/kustomization.yaml` dùng `configMapGenerator` để đóng gói các JSON thành ConfigMap cho Grafana sidecar; các thư mục còn lại lưu cấu hình chart, Podinfo, alert rules và ServiceMonitor. `longhorn-servicemonitor.yaml` hiện chỉ là file legacy có comment, không khai báo tài nguyên.
+- `ansible/` quản lý cài đặt hạ tầng và các dịch vụ nền của cụm: Squid Proxy, RKE2/Cilium và Longhorn. Inventory cục bộ `ansible/inventory/hosts.ini` được `.gitignore` bỏ qua nên không đưa vào cây; chỉ file mẫu `hosts.ini.example` được liệt kê. `k8s-resources/` là thư mục cấp gốc của repository, không nằm trong `ansible/`.
+- `k8s-resources/` chứa cấu hình/tài nguyên triển khai trên Kubernetes; `argocd/` lưu Helm values và GitOps Application chỉ dành cho Platform Add-ons (Monitoring). Ứng dụng Odoo được triển khai độc lập bởi Jenkins pipeline trong repository `odoo-app`, không do Argo CD của repository này quản lý. `k8s-resources/charts/` là chart tham khảo tải cục bộ và được `.gitignore` bỏ qua. Trong `monitoring/`, `dashboards/kustomization.yaml` dùng `configMapGenerator` để đóng gói các JSON thành ConfigMap cho Grafana sidecar; các thư mục còn lại lưu cấu hình chart, Podinfo, alert rules và ServiceMonitor.
 - `local-scripts/sync-ip.sh.example` là bản mẫu; script tùy chỉnh `sync-ip.sh` bị `.gitignore` bỏ qua. `.gitignore` không tự ngừng theo dõi các file đã được Git track trước đó, nên kiểm tra trạng thái các file nhạy cảm trước khi push.
 
 ## Lưu ý cấu hình `hosts.ini`, Bảo mật & Mở rộng quy mô (Scaling)
