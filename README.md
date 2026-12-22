@@ -17,6 +17,7 @@
 │       └── 03-install-longhorn.yml       # Longhorn Persistent Storage
 ├── k8s-resources/                        # Tài nguyên triển khai trên Kubernetes
 │   ├── argocd/
+│   │   ├── loki-application.yaml             # Loki + Promtail qua Helm chart
 │   │   ├── platform-monitoring-application.yaml
 │   │   └── values.yaml
 │   ├── cert-manager/
@@ -392,15 +393,24 @@ kubectl port-forward -n argocd svc/argocd-server 8080:80
 
 ### Áp dụng GitOps Applications
 
-Argo CD trong repository này chỉ quản lý Platform Add-ons thông qua `platform-monitoring-application.yaml`; ứng dụng Odoo không thuộc phạm vi quản lý của Argo CD ở đây và được triển khai độc lập bởi Jenkins pipeline trong repository `odoo-app`.
+Argo CD trong repository này quản lý Platform Add-ons qua các Application trong `k8s-resources/argocd/`; ứng dụng Odoo không thuộc phạm vi quản lý của Argo CD ở đây và được triển khai độc lập bởi Jenkins pipeline trong repository `odoo-app`.
 
 `platform-monitoring-application.yaml` theo dõi nhánh `main` của repository platform và tự đồng bộ manifest YAML trong `k8s-resources/monitoring`, có `prune: true` và self-heal. Chart values/secrets mẫu cùng JSON dashboard được loại khỏi phạm vi Directory source. Application manifest trỏ tới URL `origin` của repository hiện tại.
 
-**Quy trình an toàn bắt buộc:** luôn đẩy mã nguồn hoàn chỉnh cần triển khai lên nhánh chính (`main`) trước khi tạo Application bằng `kubectl apply -f k8s-resources/argocd/platform-monitoring-application.yaml`. Không áp dụng Application khi các thay đổi mong muốn chưa được push: vì `prune: true`, Argo CD có thể xem tài nguyên chưa có trong Git là không còn được khai báo và xóa nhầm chúng khỏi cluster.
+`loki-application.yaml` khai báo Application `loki-logging`, cài chart `loki-stack` phiên bản `2.10.2` từ Grafana Helm repository vào namespace `monitoring`. Loki bật persistence với StorageClass `longhorn` và PVC `5Gi`; Promtail cũng được bật để thu thập log từ node/pod. Để kích hoạt sau khi đã đẩy thay đổi lên repository mà Argo CD có thể truy cập, tạo Application bằng lệnh:
+
+```bash
+kubectl apply -f k8s-resources/argocd/loki-application.yaml
+```
+
+Argo CD sẽ tự đồng bộ Application, tạo namespace nếu chưa có, và bật prune/self-heal. Đảm bảo StorageClass `longhorn` khả dụng trước khi đồng bộ để Loki có thể tạo PVC.
+
+**Quy trình an toàn bắt buộc:** luôn đẩy mã nguồn hoàn chỉnh cần triển khai lên nhánh chính (`main`) trước khi tạo/cập nhật các Application bằng `kubectl apply`. Không áp dụng Application khi các thay đổi mong muốn chưa được push: vì `prune: true`, Argo CD có thể xem tài nguyên chưa có trong Git là không còn được khai báo và xóa nhầm chúng khỏi cluster.
 
 ```bash
 git push origin main
 kubectl apply -f k8s-resources/argocd/platform-monitoring-application.yaml
+kubectl apply -f k8s-resources/argocd/loki-application.yaml
 ```
 
 Nguồn Monitoring được khai báo kiểu `directory` (không phải Kustomize source), nên Argo CD không chạy `configMapGenerator` trong `dashboards/kustomization.yaml`. Tiếp tục áp dụng dashboard bằng `kubectl apply -k k8s-resources/monitoring/dashboards/` như mục Câu 5; có thể chuyển chúng sang một Application dùng Kustomize riêng trong bước GitOps tiếp theo.
