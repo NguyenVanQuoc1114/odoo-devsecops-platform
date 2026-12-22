@@ -13,14 +13,14 @@ prometheus:
     annotations:
       cert-manager.io/cluster-issuer: selfsigned-issuer
     hosts:
-      - prometheus.monitoring.local
+      - prometheus.<YOUR_DOMAIN>
     paths:
       - /
     pathType: Prefix
     tls:
       - secretName: prometheus-tls
         hosts:
-          - prometheus.monitoring.local
+          - prometheus.<YOUR_DOMAIN>
   prometheusSpec:
     storageSpec:
       volumeClaimTemplate:
@@ -37,8 +37,8 @@ alertmanager:
   config:
     global:
       smtp_smarthost: 'smtp.gmail.com:587'
-      smtp_from: '<YOUR_GMAIL_ADDRESS>@gmail.com'
-      smtp_auth_username: '<YOUR_GMAIL_ADDRESS>@gmail.com'
+      smtp_from: '<SENDER_GMAIL>@gmail.com'
+      smtp_auth_username: '<SENDER_GMAIL>@gmail.com'
       smtp_auth_password_file: '/etc/alertmanager/secrets/alertmanager-notifications-secret/smtp-password'
       smtp_require_tls: true
       slack_api_url_file: '/etc/alertmanager/secrets/alertmanager-notifications-secret/slack-api-url'
@@ -59,7 +59,9 @@ alertmanager:
           - channel: '#alert-manager'
             send_resolved: true
         email_configs:
-          - to: '<YOUR_GMAIL_ADDRESS>@gmail.com'
+          - to: '<RECEIVER_EMAIL_1>@gmail.com'
+            send_resolved: true
+          - to: '<RECEIVER_EMAIL_2>@gmail.com'
             send_resolved: true
 
   ingress:
@@ -68,14 +70,14 @@ alertmanager:
     annotations:
       cert-manager.io/cluster-issuer: selfsigned-issuer
     hosts:
-      - alertmanager.monitoring.local
+      - alertmanager.<YOUR_DOMAIN>
     paths:
       - /
     pathType: Prefix
     tls:
       - secretName: alertmanager-tls
         hosts:
-          - alertmanager.monitoring.local
+          - alertmanager.<YOUR_DOMAIN>
   alertmanagerSpec:
     secrets:
       - alertmanager-notifications-secret
@@ -101,13 +103,13 @@ grafana:
     annotations:
       cert-manager.io/cluster-issuer: selfsigned-issuer
     hosts:
-      - grafana.monitoring.local
+      - grafana.<YOUR_DOMAIN>
     path: /
     pathType: Prefix
     tls:
       - secretName: grafana-tls
         hosts:
-          - grafana.monitoring.local
+          - grafana.<YOUR_DOMAIN>
   persistence:
     enabled: true
     storageClassName: longhorn

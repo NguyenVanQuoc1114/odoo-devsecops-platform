@@ -9,7 +9,12 @@ controller:
 server:
   replicas: 1
   ingress:
-    enabled: false
+    enabled: true
+    ingressClassName: cilium
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+    hostname: argocd.<YOUR_DOMAIN>
+    tls: true
 
 repoServer:
   replicas: 1

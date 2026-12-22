@@ -3,7 +3,7 @@ set -euo pipefail
 
 AWS_REGION="${AWS_REGION:-ap-southeast-2}"
 CONTROLLER_TAG_NAME="${CONTROLLER_TAG_NAME:-odoo-devsecops-g14-controller}"
-CONTROLLER_PRIVATE_IP="${CONTROLLER_PRIVATE_IP:-10.0.14.82}"
+CONTROLLER_PRIVATE_IP="${CONTROLLER_PRIVATE_IP:?Set CONTROLLER_PRIVATE_IP before running this example}"
 SSH_USER="${SSH_USER:-ubuntu}"
 SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.ssh/keypair-rke2-cluster.pem}"
 KUBECONFIG_PATH="${KUBECONFIG_PATH:-$HOME/.kube/config}"
