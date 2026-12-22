@@ -20,6 +20,7 @@
 │   │   ├── platform-monitoring-application.yaml
 │   │   └── values.yaml
 │   ├── cert-manager/
+│   │   ├── cluster-issuer-letsencrypt.yaml # ClusterIssuer Let's Encrypt cho Argo CD
 │   │   └── cluster-issuer.yaml           # ClusterIssuer self-signed cho TLS nội bộ
 │   ├── charts/                           # Chart tải về; được .gitignore bỏ qua
 │   │   ├── argo-cd/                      # Nội dung chart cục bộ, không liệt kê từng file
@@ -88,10 +89,12 @@ Với EC2 Controller không dùng Elastic IP, mỗi lần Stop/Start có thể l
 ```bash
 cp local-scripts/sync-ip.sh.example local-scripts/sync-ip.sh
 chmod +x local-scripts/sync-ip.sh
-./local-scripts/sync-ip.sh
+read -r -p "Controller private IP: " CONTROLLER_PRIVATE_IP
+CONTROLLER_PRIVATE_IP="$CONTROLLER_PRIVATE_IP" ./local-scripts/sync-ip.sh
+unset CONTROLLER_PRIVATE_IP
 ```
 
-Script lấy Public IP của đúng một EC2 đang chạy theo tag `Name`, cập nhật endpoint trong kubeconfig và `ansible/inventory/hosts.ini`, xóa Secret `k3s-serving`, cập nhật `tls-san` rồi xóa các serving cert cũ và khởi động lại `rke2-server`. Cần có AWS CLI với quyền đọc thông tin EC2, `kubectl`, SSH key và kubeconfig hợp lệ; máy Controller cần Python 3 và quyền `sudo` không tương tác. Có thể tùy biến các giá trị mặc định bằng biến môi trường, gồm `AWS_REGION`, `CONTROLLER_TAG_NAME`, `CONTROLLER_PRIVATE_IP`, `SSH_USER`, `SSH_KEY_PATH`, `KUBECONFIG_PATH` và `INVENTORY_PATH`.
+Script lấy Public IP của đúng một EC2 đang chạy theo tag `Name`, cập nhật endpoint trong kubeconfig và `ansible/inventory/hosts.ini`, xóa Secret `k3s-serving`, cập nhật `tls-san` rồi xóa các serving cert cũ và khởi động lại `rke2-server`. Cần có AWS CLI với quyền đọc thông tin EC2, `kubectl`, SSH key và kubeconfig hợp lệ; máy Controller cần Python 3 và quyền `sudo` không tương tác. `CONTROLLER_PRIVATE_IP` là giá trị bắt buộc được nhập tạm ở CLI; các biến môi trường tùy chọn khác gồm `AWS_REGION`, `CONTROLLER_TAG_NAME`, `SSH_USER`, `SSH_KEY_PATH`, `KUBECONFIG_PATH` và `INVENTORY_PATH`.
 
 Thao tác xóa cert và restart có thể làm Kubernetes API tạm gián đoạn. Chỉ chạy sau khi xác nhận tag AWS trỏ đúng Controller và kubeconfig/inventory là của cụm cần cập nhật. Script mẫu được giữ trong Git; bản tùy chỉnh `sync-ip.sh` bị `.gitignore` bỏ qua và không nên commit.
 
@@ -119,11 +122,12 @@ Playbook cài đặt và khởi động Squid trên controller, cho phép mạng
 
 ## Chặng 2: Cài đặt RKE2 với Cilium
 
-Playbook `ansible/playbooks/02-install-rke2.yml` chuẩn bị các node, cài RKE2 server trên controller và cài RKE2 agent trên hai worker. Cilium được chọn làm CNI; Cilium Ingress Controller được bật qua `HelmChartConfig`. Playbook tắt các ingress đóng gói sẵn của RKE2 (`rke2-ingress-nginx` và `rke2-traefik`) để tránh có ingress controller mặc định chạy song song. Khi `rke2_version` để trống, installer chọn bản stable mới nhất; có thể pin phiên bản trong `ansible/inventory/group_vars/all.yml`.
+Playbook `ansible/playbooks/02-install-rke2.yml` chuẩn bị các node, cài RKE2 server trên controller và cài RKE2 agent trên hai worker. Cilium được chọn làm CNI; Cilium Ingress Controller được bật qua `HelmChartConfig` và sử dụng Ingress class `cilium`. Playbook tắt các ingress controller đóng gói sẵn của RKE2 để tránh chạy song song. Khi `rke2_version` để trống, installer chọn bản stable mới nhất; có thể pin phiên bản trong `ansible/inventory/group_vars/all.yml`.
 
 ### Điều kiện mạng và bảo mật
 
 - Mở TCP `6443` trên Security Group của controller từ địa chỉ IP WSL để truy cập Kubernetes API/kubeconfig từ xa.
+- Cilium Ingress Controller xử lý các Ingress khai báo `ingressClassName: cilium`. Cho phép TCP `80`/`443` từ các nguồn truy cập dự kiến tới điểm vào Ingress do Cilium cung cấp; Security Group cần phù hợp với cấu hình Service/địa chỉ Ingress của cụm.
 - Đảm bảo TCP `9345` từ workers tới controller được phép để worker đăng ký vào server; các node cũng cần lưu lượng mạng cần thiết cho Cilium (mặc định tunnel VXLAN dùng UDP `8472`).
 - Biến `rke2_token` hiện được khai báo trong group vars theo yêu cầu của lab. Hãy thay bằng token ngẫu nhiên và lưu bằng Ansible Vault trước khi dùng ở môi trường chia sẻ/production.
 - Playbook chỉ tắt swap cho phiên chạy hiện tại; cần bảo đảm swap không tự bật lại sau khi reboot nếu hệ điều hành hoặc cấu hình máy có bật swap.
@@ -172,14 +176,25 @@ kubectl create secret generic grafana-admin-secret \
 unset GRAFANA_PASS
 ```
 
-Cài chart phiên bản `96.2.2` từ Artifact Hub theo một trong hai cách. Trước lệnh Helm đầu tiên, nhập địa chỉ người gửi và người nhận vào biến môi trường của shell; không ghi các địa chỉ này vào file cấu hình hoặc README. Giữ các biến trong shell để dùng cho những lệnh `helm upgrade` tiếp theo:
+Cài chart phiên bản `96.2.2` từ Artifact Hub theo một trong hai cách. Nhập domain và địa chỉ Gmail vào các biến shell tạm; các hostname được truyền vào Helm bằng `--set-string`, không thay hoặc lưu giá trị thật trong `values.yaml`. Dùng cùng shell cho các lệnh Helm tiếp theo; nếu mở shell mới, nhập lại các biến và tạo lại mảng `INGRESS_ARGS`:
 
 ```bash
-read -r -p "SMTP sender address: " SMTP_FROM
-read -r -p "SMTP recipient address: " SMTP_TO
+read -r -p "Public domain: " YOUR_DOMAIN
+read -r -p "ACME account email: " YOUR_EMAIL
+read -r -p "Alertmanager sender Gmail address: " SENDER_GMAIL
+read -r -p "Alert recipient email 1: " RECEIVER_EMAIL_1
+read -r -p "Alert recipient email 2: " RECEIVER_EMAIL_2
+INGRESS_ARGS=(
+  --set-string "prometheus.ingress.hosts[0]=prometheus.${YOUR_DOMAIN}"
+  --set-string "prometheus.ingress.tls[0].hosts[0]=prometheus.${YOUR_DOMAIN}"
+  --set-string "alertmanager.ingress.hosts[0]=alertmanager.${YOUR_DOMAIN}"
+  --set-string "alertmanager.ingress.tls[0].hosts[0]=alertmanager.${YOUR_DOMAIN}"
+  --set-string "grafana.ingress.hosts[0]=grafana.${YOUR_DOMAIN}"
+  --set-string "grafana.ingress.tls[0].hosts[0]=grafana.${YOUR_DOMAIN}"
+)
 ```
 
-Các cờ `--set-string` dưới đây truyền địa chỉ SMTP vào cấu hình Helm khi cài đặt hoặc nâng cấp; mật khẩu ứng dụng SMTP vẫn lấy từ Kubernetes Secret.
+Các cờ `--set-string` truyền hostname, địa chỉ gửi SMTP và hai địa chỉ nhận vào cấu hình Helm mà không ghi chúng vào repository; mật khẩu ứng dụng SMTP vẫn lấy từ Kubernetes Secret. Các chuỗi `<SENDER_GMAIL>@gmail.com`, `<RECEIVER_EMAIL_1>@gmail.com` và `<RECEIVER_EMAIL_2>@gmail.com` trong file chỉ là placeholder mẫu; khi triển khai, truyền giá trị email đầy đủ qua các biến shell tương ứng.
 
 **Cách 1 — Helm repository:** thêm repository, cập nhật metadata và tải chart đã giải nén vào `k8s-resources/charts/` để đối chiếu `values.yaml` gốc cục bộ. Thư mục này bị `.gitignore` bỏ qua; `helm repo update` có thể dùng sau này để làm mới metadata của repository.
 
@@ -193,9 +208,11 @@ helm pull prometheus-community/kube-prometheus-stack \
 helm upgrade --install kube-prometheus-stack k8s-resources/charts/kube-prometheus-stack \
   --namespace monitoring \
   -f k8s-resources/monitoring/kube-prometheus-stack/values.yaml \
-  --set-string "alertmanager.config.global.smtp_from=$SMTP_FROM" \
-  --set-string "alertmanager.config.global.smtp_auth_username=$SMTP_FROM" \
-  --set-string "alertmanager.config.receivers[1].email_configs[0].to=$SMTP_TO"
+  "${INGRESS_ARGS[@]}" \
+  --set-string "alertmanager.config.global.smtp_from=$SENDER_GMAIL" \
+  --set-string "alertmanager.config.global.smtp_auth_username=$SENDER_GMAIL" \
+  --set-string "alertmanager.config.receivers[1].email_configs[0].to=$RECEIVER_EMAIL_1" \
+  --set-string "alertmanager.config.receivers[1].email_configs[1].to=$RECEIVER_EMAIL_2"
 ```
 
 **Cách 2 — OCI Registry:** cài trực tiếp từ OCI Registry, không cần tải chart vào repository:
@@ -205,16 +222,18 @@ helm upgrade --install kube-prometheus-stack oci://ghcr.io/prometheus-community/
   --namespace monitoring \
   --version 96.2.2 \
   -f k8s-resources/monitoring/kube-prometheus-stack/values.yaml \
-  --set-string "alertmanager.config.global.smtp_from=$SMTP_FROM" \
-  --set-string "alertmanager.config.global.smtp_auth_username=$SMTP_FROM" \
-  --set-string "alertmanager.config.receivers[1].email_configs[0].to=$SMTP_TO"
+  "${INGRESS_ARGS[@]}" \
+  --set-string "alertmanager.config.global.smtp_from=$SENDER_GMAIL" \
+  --set-string "alertmanager.config.global.smtp_auth_username=$SENDER_GMAIL" \
+  --set-string "alertmanager.config.receivers[1].email_configs[0].to=$RECEIVER_EMAIL_1" \
+  --set-string "alertmanager.config.receivers[1].email_configs[1].to=$RECEIVER_EMAIL_2"
 ```
 
 Values cấu hình PVC của Prometheus, Alertmanager và Grafana sử dụng StorageClass `longhorn`; Grafana đọc thông tin admin từ Secret `grafana-admin-secret`. Trước lần cài Helm đầu tiên, tạo cả Secret Grafana ở trên và Secret `alertmanager-notifications-secret` theo hướng dẫn tại Câu 4; cấu hình Alertmanager khai báo Secret này để đọc webhook/password.
 
 ## Câu 2: Cài đặt `cert-manager` và cấu hình Cilium Ingress TLS
 
-Phần này yêu cầu Cilium Ingress Controller đã được bật theo Chặng 2. Các Ingress dùng `ingressClassName: cilium`; `cert-manager` tạo chứng chỉ self-signed cho các hostname nội bộ trong miền `.monitoring.local`.
+Phần này yêu cầu Cilium Ingress Controller đã được bật theo Chặng 2. Các Ingress dùng `ingressClassName: cilium`. Prometheus, Alertmanager và Grafana tiếp tục dùng `selfsigned-issuer` theo yêu cầu Lab 3; Argo CD dùng `letsencrypt-prod` để xin chứng chỉ công khai. Hostname thật chỉ truyền qua biến shell và Helm CLI, không ghi vào repository. Với HTTP-01 của Let's Encrypt, các tên `argocd.<YOUR_DOMAIN>` cần DNS công khai trỏ tới điểm vào Cilium Ingress và TCP `80` phải truy cập được từ Internet.
 
 Thêm Helm repository Jetstack (chart `cert-manager` được phát hành trên Artifact Hub), cập nhật metadata và cài đặt `cert-manager` cùng CRDs:
 
@@ -233,11 +252,15 @@ Sau khi cài chart, áp dụng ServiceMonitor để Prometheus scrape metrics c�
 kubectl apply -f k8s-resources/monitoring/servicemonitors/cert-manager-servicemonitor.yaml
 ```
 
-Tạo `ClusterIssuer` self-signed:
+Áp dụng cả `ClusterIssuer` self-signed cho Lab 3 và `ClusterIssuer` Let's Encrypt. Email ACME được thay trực tiếp trong luồng lệnh, không tạo bản YAML đã điền email:
 
 ```bash
 kubectl apply -f k8s-resources/cert-manager/cluster-issuer.yaml
+sed "s|<YOUR_EMAIL>|${YOUR_EMAIL}|g" \
+  k8s-resources/cert-manager/cluster-issuer-letsencrypt.yaml | kubectl apply -f -
 ```
+
+Issuer Let's Encrypt chỉ dùng cho Ingress cần chứng chỉ công khai (Argo CD); ba giao diện monitoring vẫn giữ annotation `selfsigned-issuer`.
 
 Nâng cấp `kube-prometheus-stack` bằng `values.yaml` đã cấu hình Ingress/TLS cho cả ba giao diện (ví dụ dùng OCI Registry, cùng phiên bản chart `96.2.2`):
 
@@ -246,18 +269,14 @@ helm upgrade --install kube-prometheus-stack oci://ghcr.io/prometheus-community/
   --namespace monitoring \
   --version 96.2.2 \
   -f k8s-resources/monitoring/kube-prometheus-stack/values.yaml \
-  --set-string "alertmanager.config.global.smtp_from=$SMTP_FROM" \
-  --set-string "alertmanager.config.global.smtp_auth_username=$SMTP_FROM" \
-  --set-string "alertmanager.config.receivers[1].email_configs[0].to=$SMTP_TO"
+  "${INGRESS_ARGS[@]}" \
+  --set-string "alertmanager.config.global.smtp_from=$SENDER_GMAIL" \
+  --set-string "alertmanager.config.global.smtp_auth_username=$SENDER_GMAIL" \
+  --set-string "alertmanager.config.receivers[1].email_configs[0].to=$RECEIVER_EMAIL_1" \
+  --set-string "alertmanager.config.receivers[1].email_configs[1].to=$RECEIVER_EMAIL_2"
 ```
 
-Trên máy khách dùng để truy cập, thêm ánh xạ vào file `hosts` (thay `<CONTROLLER_PUBLIC_IP>` bằng Public IP hiện tại của Controller):
-
-```text
-<CONTROLLER_PUBLIC_IP> grafana.monitoring.local prometheus.monitoring.local alertmanager.monitoring.local
-```
-
-File thường nằm ở `/etc/hosts` trên Linux/macOS hoặc `C:\Windows\System32\drivers\etc\hosts` trên Windows. Sau đó truy cập `https://grafana.monitoring.local`, `https://prometheus.monitoring.local` và `https://alertmanager.monitoring.local`. Đảm bảo máy khách có thể kết nối HTTPS (TCP `443`) tới điểm vào Cilium. Vì issuer là self-signed, trình duyệt sẽ cảnh báo chứng chỉ không được CA công khai tin cậy; đây là hành vi dự kiến cho lab nội bộ.
+Tạo DNS record cho `grafana.<YOUR_DOMAIN>`, `prometheus.<YOUR_DOMAIN>` và `alertmanager.<YOUR_DOMAIN>` trỏ tới điểm vào của Cilium Ingress; trong môi trường lab có thể dùng ánh xạ hosts cục bộ thay cho DNS. Thay hostname bằng biến `YOUR_DOMAIN` ở CLI, không ghi tên miền thật vào file trong repository. Truy cập các giao diện qua HTTPS (TCP `443`). Vì các Ingress này giữ `selfsigned-issuer`, trình duyệt sẽ cảnh báo chứng chỉ không được CA công khai tin cậy; đây là hành vi dự kiến theo Lab 3.
 
 ## Câu 3: Triển khai Podinfo và cấu hình `ServiceMonitor`
 
@@ -286,7 +305,7 @@ read -r -s -p "SMTP App Password: " SMTP_APP_PASSWORD; printf '\n'
 unset SLACK_API_URL SMTP_APP_PASSWORD
 ```
 
-`secrets.example.yaml` chỉ minh họa cấu trúc và tên key; không thay placeholder bằng thông tin thật, không apply mẫu Secret và không commit Secret đã tạo. Các địa chỉ email không nằm trong Secret hoặc `values.yaml`: cung cấp chúng cho Helm bằng `--set-string` như các lệnh bên dưới (sender cũng là SMTP username; receiver là địa chỉ nhận). Nếu chạy Câu 4 trong shell mới, nhập lại `SMTP_FROM` và `SMTP_TO` bằng hai lệnh `read` ở Chặng 3 trước khi chạy Helm. Không đưa giá trị thật vào README.
+`secrets.example.yaml` chỉ minh họa cấu trúc và tên key; không thay placeholder bằng thông tin thật, không apply mẫu Secret và không commit Secret đã tạo. Địa chỉ Gmail không nằm trong Secret hoặc `values.yaml`: truyền địa chỉ gửi (cũng là SMTP username) và hai địa chỉ nhận qua Helm bằng `--set-string`. Nếu chạy Câu 4 trong shell mới, nhập lại `YOUR_DOMAIN`, `YOUR_EMAIL`, `SENDER_GMAIL`, `RECEIVER_EMAIL_1`, `RECEIVER_EMAIL_2` và tạo lại mảng `INGRESS_ARGS` theo hướng dẫn ở Chặng 3. Sau khi hoàn tất các lệnh Helm dùng chúng, xóa biến tạm khỏi shell bằng `unset` như bên dưới.
 
 ### Áp dụng rule và cập nhật Helm release
 
@@ -296,9 +315,12 @@ helm upgrade --install kube-prometheus-stack oci://ghcr.io/prometheus-community/
   --namespace monitoring \
   --version 96.2.2 \
   -f k8s-resources/monitoring/kube-prometheus-stack/values.yaml \
-  --set-string "alertmanager.config.global.smtp_from=$SMTP_FROM" \
-  --set-string "alertmanager.config.global.smtp_auth_username=$SMTP_FROM" \
-  --set-string "alertmanager.config.receivers[1].email_configs[0].to=$SMTP_TO"
+  "${INGRESS_ARGS[@]}" \
+  --set-string "alertmanager.config.global.smtp_from=$SENDER_GMAIL" \
+  --set-string "alertmanager.config.global.smtp_auth_username=$SENDER_GMAIL" \
+  --set-string "alertmanager.config.receivers[1].email_configs[0].to=$RECEIVER_EMAIL_1" \
+  --set-string "alertmanager.config.receivers[1].email_configs[1].to=$RECEIVER_EMAIL_2"
+unset YOUR_DOMAIN YOUR_EMAIL SENDER_GMAIL RECEIVER_EMAIL_1 RECEIVER_EMAIL_2 INGRESS_ARGS
 ```
 
 Lệnh áp dụng thư mục `rules/` tạo cả ba tài nguyên `PrometheusRule`: `custom-alerts.yaml` chứa `PodinfoAppDown`, `PodinfoHighLatency`, `CustomNodeCPUHigh`; `node-memory-alerts.yaml` chứa `CustomNodeMemoryHigh`, đánh giá RAM trên 80% riêng cho từng node; `odoo-alerts.yaml` chứa `OdooPodNotReady` (Pod trong namespace `odoo` không Ready ít nhất 30 giây) và `OdooPodCrashLooping` (hơn 2 lần restart trong 5 phút, duy trì 1 phút). Các rule gắn nhãn `notify: slack-email`; matcher của Alertmanager là `notify = "slack-email"` và chuyển alert phù hợp tới receiver `slack-and-email`, gửi đến kênh Slack được đặt trong `values.yaml` và địa chỉ email truyền qua Helm `--set-string`. Trong Prometheus UI, vào **Alerts** để theo dõi trạng thái rule; kiểm tra **Status → Targets** để chắc chắn các target liên quan đã được phát hiện.
@@ -337,16 +359,19 @@ Sidecar theo dõi ConfigMap có label này và tự nạp/cập nhật dashboard
 
 ### Cài Argo CD
 
-Các lệnh sau chạy từ thư mục gốc repository. `values.yaml` cấu hình Argo CD chạy đơn replica cho controller, server, repo-server và ApplicationSet, tắt `redis-ha`, bật chế độ HTTP cho server, và giữ Ingress tắt trong lúc thiết lập DNS. Cài chart Argo Helm phiên bản `10.20.12`:
+Các lệnh sau chạy từ thư mục gốc repository. `values.yaml` cấu hình Argo CD chạy đơn replica cho controller, server, repo-server và ApplicationSet, tắt `redis-ha`, giữ `server.insecure: true` và bật Ingress qua Cilium Ingress Controller (`ingressClassName: cilium`) với issuer `letsencrypt-prod`. Truyền hostname thực qua `--set-string`; không sửa placeholder trong file:
 
 ```bash
+read -r -p "Public domain: " YOUR_DOMAIN
 helm repo add argo https://argoproj.github.io/argo-helm
 helm repo update
 helm upgrade --install argocd argo/argo-cd \
   --namespace argocd \
   --create-namespace \
   --version 10.20.12 \
-  -f k8s-resources/argocd/values.yaml
+  -f k8s-resources/argocd/values.yaml \
+  --set-string "server.ingress.hostname=argocd.${YOUR_DOMAIN}"
+unset YOUR_DOMAIN
 ```
 
 Lấy mật khẩu admin ban đầu từ Secret của Argo CD (không đưa mật khẩu vào file hoặc Git):
@@ -363,7 +388,7 @@ printf '\n'
 kubectl port-forward -n argocd svc/argocd-server 8080:80
 ```
 
-`server.insecure: true` chỉ bật HTTP ở Argo CD server; không tự tạo Ingress hoặc mở cổng công khai. Giữ `server.ingress.enabled: false` cho tới khi cấu hình xong hostname/DNS Route 53 và Cilium Ingress; khi bật Ingress sau này, cần cấu hình TLS/đường truyền phù hợp.
+`server.insecure: true` giữ kết nối HTTP giữa Cilium Ingress Controller và Argo CD server; TLS công khai được kết thúc tại Ingress. Ingress đã bật trong values với `ingressClassName: cilium`, hostname placeholder `argocd.<YOUR_DOMAIN>`, TLS và annotation `letsencrypt-prod`. Trước khi cài, bảo đảm DNS công khai cho hostname được truyền qua CLI trỏ tới điểm vào Cilium Ingress, TCP `80`/`443` được phép và `ClusterIssuer` đã sẵn sàng.
 
 ### Áp dụng GitOps Applications
 
