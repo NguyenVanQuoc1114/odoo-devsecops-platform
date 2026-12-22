@@ -16,6 +16,11 @@
 │       └── 03-install-longhorn.yml       # Longhorn Persistent Storage
 ├── k8s-resources/                        # Tài nguyên triển khai trên Kubernetes
 │   ├── charts/                           # Helm chart gốc tải về để tham khảo cục bộ; .gitignore bỏ qua
+│   ├── cicd/                             # Jenkins & SonarQube Helm values
+│   │   ├── jenkins/
+│   │   │   └── values.yaml
+│   │   └── sonarqube/
+│   │       └── values.yaml
 │   ├── monitoring/
 │   │   └── kube-prometheus-stack/
 │   │       ├── values.yaml
@@ -188,7 +193,7 @@ helm repo add sonarqube https://SonarSource.github.io/helm-chart-sonarqube
 helm repo update
 helm upgrade --install sonarqube sonarqube/sonarqube \
   --namespace cicd \
-  -f k8s-resources/sonarqube/values.yaml \
+  -f k8s-resources/cicd/sonarqube/values.yaml \
   --wait --timeout 10m
 ```
 
@@ -199,7 +204,7 @@ helm repo add jenkins https://charts.jenkins.io
 helm repo update
 helm upgrade --install jenkins jenkins/jenkins \
   --namespace cicd \
-  -f k8s-resources/jenkins/values.yaml \
+  -f k8s-resources/cicd/jenkins/values.yaml \
   --wait --timeout 10m
 ```
 
