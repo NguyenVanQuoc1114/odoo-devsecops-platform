@@ -7,6 +7,20 @@ prometheusOperator:
 
 prometheus:
   enabled: true
+  ingress:
+    enabled: true
+    ingressClassName: cilium
+    annotations:
+      cert-manager.io/cluster-issuer: selfsigned-issuer
+    hosts:
+      - prometheus.<YOUR_DOMAIN>
+    paths:
+      - /
+    pathType: Prefix
+    tls:
+      - secretName: prometheus-tls
+        hosts:
+          - prometheus.<YOUR_DOMAIN>
   prometheusSpec:
     storageSpec:
       volumeClaimTemplate:
@@ -20,7 +34,57 @@ prometheus:
 
 alertmanager:
   enabled: true
+  config:
+    global:
+      smtp_smarthost: 'smtp.gmail.com:587'
+      smtp_from: '<SENDER_GMAIL>@gmail.com'
+      smtp_auth_username: '<SENDER_GMAIL>@gmail.com'
+      smtp_auth_password_file: '/etc/alertmanager/secrets/alertmanager-notifications-secret/smtp-password'
+      smtp_require_tls: true
+      slack_api_url_file: '/etc/alertmanager/secrets/alertmanager-notifications-secret/slack-api-url'
+    route:
+      group_by: ['alertname', 'namespace']
+      group_wait: 10s
+      group_interval: 30s
+      repeat_interval: 1h
+      receiver: 'null'
+      routes:
+        - matchers:
+            - notify = "slack-email"
+          receiver: 'slack-and-email'
+    receivers:
+      - name: 'null'
+      - name: 'slack-and-email'
+        slack_configs:
+          - channel: '#alert-manager'
+            send_resolved: true
+        email_configs:
+          - to: '<RECEIVER_EMAIL_1>@gmail.com'
+            send_resolved: true
+          - to: '<RECEIVER_EMAIL_2>@gmail.com'
+            send_resolved: true
+
+  ingress:
+    enabled: true
+    ingressClassName: cilium
+    annotations:
+      cert-manager.io/cluster-issuer: selfsigned-issuer
+    hosts:
+      - alertmanager.<YOUR_DOMAIN>
+    paths:
+      - /
+    pathType: Prefix
+    tls:
+      - secretName: alertmanager-tls
+        hosts:
+          - alertmanager.<YOUR_DOMAIN>
   alertmanagerSpec:
+    secrets:
+      - alertmanager-notifications-secret
+    nodeSelector:
+      kubernetes.io/hostname: rke2-controller
+    tolerations:
+      - operator: Exists
     storage:
       volumeClaimTemplate:
         spec:
@@ -33,6 +97,19 @@ alertmanager:
 
 grafana:
   enabled: true
+  ingress:
+    enabled: true
+    ingressClassName: cilium
+    annotations:
+      cert-manager.io/cluster-issuer: selfsigned-issuer
+    hosts:
+      - grafana.<YOUR_DOMAIN>
+    path: /
+    pathType: Prefix
+    tls:
+      - secretName: grafana-tls
+        hosts:
+          - grafana.<YOUR_DOMAIN>
   persistence:
     enabled: true
     storageClassName: longhorn
