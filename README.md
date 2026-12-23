@@ -17,7 +17,7 @@
 │       └── 03-install-longhorn.yml       # Longhorn Persistent Storage
 ├── k8s-resources/                        # Tài nguyên triển khai trên Kubernetes
 │   ├── argocd/
-│   │   ├── loki-application.yaml             # Loki + Promtail qua Helm chart
+│   │   ├── loki-application.yaml         # Loki + Promtail qua Helm chart
 │   │   ├── platform-monitoring-application.yaml
 │   │   └── values.yaml
 │   ├── cert-manager/
@@ -26,6 +26,11 @@
 │   ├── charts/                           # Chart tải về; được .gitignore bỏ qua
 │   │   ├── argo-cd/                      # Nội dung chart cục bộ, không liệt kê từng file
 │   │   └── kube-prometheus-stack/        # Nội dung chart cục bộ, không liệt kê từng file
+│   ├── cicd/                             # Jenkins & SonarQube Helm values
+│   │   ├── jenkins/
+│   │   │   └── values.yaml
+│   │   └── sonarqube/
+│   │       └── values.yaml
 │   └── monitoring/
 │       ├── dashboards/
 │       │   ├── json/
@@ -46,7 +51,7 @@
 │           ├── cert-manager-servicemonitor.yaml
 │           └── podinfo-servicemonitor.yaml
 ├── local-scripts/
-│   └── sync-ip.sh.example                 # Đồng bộ IP và làm mới chứng chỉ RKE2
+│   └── sync-ip.sh.example                # Đồng bộ IP và làm mới chứng chỉ RKE2
 └── README.md
 ```
 
@@ -232,6 +237,46 @@ helm upgrade --install kube-prometheus-stack oci://ghcr.io/prometheus-community/
 
 Values cấu hình PVC của Prometheus, Alertmanager và Grafana sử dụng StorageClass `longhorn`; Grafana đọc thông tin admin từ Secret `grafana-admin-secret`. Trước lần cài Helm đầu tiên, tạo cả Secret Grafana ở trên và Secret `alertmanager-notifications-secret` theo hướng dẫn tại Câu 4; cấu hình Alertmanager khai báo Secret này để đọc webhook/password.
 
+## Chặng 4: Triển khai SonarQube & Jenkins bằng Helm trên RKE2
+
+SonarQube và Jenkins được triển khai trực tiếp vào namespace `cicd` trên cụm RKE2 (dùng `StorageClass: longhorn` và `IngressClass: cilium`).
+
+### 1. Cài đặt SonarQube
+
+```bash
+kubectl create namespace cicd
+helm repo add sonarqube https://SonarSource.github.io/helm-chart-sonarqube
+helm repo update
+helm upgrade --install sonarqube sonarqube/sonarqube \
+  --namespace cicd \
+  -f k8s-resources/cicd/sonarqube/values.yaml \
+  --wait --timeout 10m
+```
+
+### 2. Cài đặt Jenkins
+
+```bash
+helm repo add jenkins https://charts.jenkins.io
+helm repo update
+helm upgrade --install jenkins jenkins/jenkins \
+  --namespace cicd \
+  -f k8s-resources/cicd/jenkins/values.yaml \
+  --wait --timeout 10m
+```
+
+Lấy mật khẩu admin mặc định của Jenkins:
+
+```bash
+kubectl exec --namespace cicd -it svc/jenkins -c jenkins -- /bin/cat /run/secrets/additional/chart-admin-password
+```
+
+### 3. Cấu hình Credentials trên Jenkins
+
+Trong **Manage Jenkins → Credentials**, tạo các credentials sau:
+1. `dockerhub-creds` (*Username with password*): Tài khoản + Access Token Docker Hub.
+2. `rke2-kubeconfig` (*Secret file*): File kubeconfig của cụm RKE2 để deploy vào namespace `odoo`.
+3. `sonarqube-token` (*Secret text*): Token tạo từ SonarQube UI (`My Account → Security → Generate Tokens`).
+
 ## Câu 2: Cài đặt `cert-manager` và cấu hình Cilium Ingress TLS
 
 Phần này yêu cầu Cilium Ingress Controller đã được bật theo Chặng 2. Các Ingress dùng `ingressClassName: cilium`. Prometheus, Alertmanager và Grafana tiếp tục dùng `selfsigned-issuer` theo yêu cầu Lab 3; Argo CD dùng `letsencrypt-prod` để xin chứng chỉ công khai. Hostname thật chỉ truyền qua biến shell và Helm CLI, không ghi vào repository. Với HTTP-01 của Let's Encrypt, các tên `argocd.<YOUR_DOMAIN>` cần DNS công khai trỏ tới điểm vào Cilium Ingress và TCP `80` phải truy cập được từ Internet.
@@ -414,3 +459,4 @@ kubectl apply -f k8s-resources/argocd/loki-application.yaml
 ```
 
 Nguồn Monitoring được khai báo kiểu `directory` (không phải Kustomize source), nên Argo CD không chạy `configMapGenerator` trong `dashboards/kustomization.yaml`. Tiếp tục áp dụng dashboard bằng `kubectl apply -k k8s-resources/monitoring/dashboards/` như mục Câu 5; có thể chuyển chúng sang một Application dùng Kustomize riêng trong bước GitOps tiếp theo.
+

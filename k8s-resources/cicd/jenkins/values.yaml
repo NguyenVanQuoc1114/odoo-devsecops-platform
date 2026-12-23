@@ -1,0 +1,113 @@
+# Source: Artifact Hub - https://artifacthub.io/packages/helm/jenkinsci/jenkins
+# Chart: jenkinsci/jenkins
+
+controller:
+  image:
+    registry: "docker.io"
+    repository: "jenkins/jenkins"
+    tag: "lts-jdk21"
+
+  # Worker nodes nam trong private subnet, di Internet qua Squid Proxy tren Controller
+  javaOpts: >-
+    -Dhttp.proxyHost=10.0.14.82
+    -Dhttp.proxyPort=3128
+    -Dhttps.proxyHost=10.0.14.82
+    -Dhttps.proxyPort=3128
+    -Dhttp.nonProxyHosts="localhost|127.0.0.1|10.*|*.cluster.local|*.svc"
+
+  containerEnv:
+    - name: HTTP_PROXY
+      value: "http://10.0.14.82:3128"
+    - name: HTTPS_PROXY
+      value: "http://10.0.14.82:3128"
+    - name: NO_PROXY
+      value: "localhost,127.0.0.1,10.0.0.0/16,10.42.0.0/16,10.43.0.0/16,.cluster.local,.svc"
+    - name: http_proxy
+      value: "http://10.0.14.82:3128"
+    - name: https_proxy
+      value: "http://10.0.14.82:3128"
+    - name: no_proxy
+      value: "localhost,127.0.0.1,10.0.0.0/16,10.42.0.0/16,10.43.0.0/16,.cluster.local,.svc"
+
+  initContainerEnv:
+    - name: HTTP_PROXY
+      value: "http://10.0.14.82:3128"
+    - name: HTTPS_PROXY
+      value: "http://10.0.14.82:3128"
+    - name: NO_PROXY
+      value: "localhost,127.0.0.1,10.0.0.0/16,10.42.0.0/16,10.43.0.0/16,.cluster.local,.svc"
+    - name: JAVA_TOOL_OPTIONS
+      value: "-Dhttp.proxyHost=10.0.14.82 -Dhttp.proxyPort=3128 -Dhttps.proxyHost=10.0.14.82 -Dhttps.proxyPort=3128"
+
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "2000m"
+      memory: "2560Mi"
+
+  installPlugins:
+    - kubernetes:latest
+    - workflow-aggregator:latest
+    - git:latest
+    - configuration-as-code:latest
+    - credentials-binding:latest
+    - sonar:latest
+    - timestamper:latest
+    - ws-cleanup:latest
+
+  ingress:
+    enabled: true
+    ingressClassName: "cilium"
+    hostName: "jenkins.example.com"
+    annotations: {}
+
+  JCasC:
+    defaultConfig: true
+    configScripts:
+      kubernetes-cloud: |
+        jenkins:
+          clouds:
+            - kubernetes:
+                name: "kubernetes"
+                serverUrl: "https://kubernetes.default.svc"
+                namespace: "cicd"
+                jenkinsUrl: "http://jenkins.cicd.svc.cluster.local:8080"
+                jenkinsTunnel: "jenkins-agent.cicd.svc.cluster.local:50000"
+                connectTimeout: 5
+                readTimeout: 15
+                containerCapStr: "10"
+                retentionTimeout: 5
+/mod      sonarqube-config: |
+        unclassified:
+          sonarGlobalConfiguration:
+            buildWrapperEnabled: false
+            installations:
+              - name: "SonarQube"
+                serverUrl: "http://sonarqube-sonarqube.cicd.svc.cluster.local:9000"
+                credentialsId: "sonarqube-token"
+
+persistence:
+  enabled: true
+  storageClass: "longhorn"
+  accessMode: "ReadWriteOnce"
+  size: "5Gi"
+
+serviceAccount:
+  create: true
+  name: "jenkins"
+
+rbac:
+  create: true
+  readSecrets: true
+
+agent:
+  enabled: true
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1000m"
+      memory: "1Gi"

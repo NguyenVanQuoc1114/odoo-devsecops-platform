@@ -1,0 +1,53 @@
+# Source: Artifact Hub - https://artifacthub.io/packages/helm/sonarqube/sonarqube
+# Chart: sonarqube/sonarqube (Community Edition)
+
+community:
+  enabled: true
+monitoringPasscode: "ChangeMeSonarPasscode!"
+
+# SonarQube (Elasticsearch) yeu cau vm.max_map_count >= 524288 tren node
+initSysctl:
+  enabled: true
+
+# Bypass loi AppArmor signal tren containerd 2.3.7 / Ubuntu 26.04 kernel 7.0
+securityContext:
+  fsGroup: 0
+  appArmorProfile:
+    type: Unconfined
+
+resources:
+  requests:
+    cpu: "500m"
+    memory: "2Gi"
+  limits:
+    cpu: "2000m"
+    memory: "3Gi"
+
+persistence:
+  enabled: true
+  storageClass: "longhorn"
+  accessMode: "ReadWriteOnce"
+  size: "2Gi"
+
+postgresql:
+  enabled: true
+  primary:
+    podSecurityContext:
+      enabled: true
+      fsGroup: 1001
+      appArmorProfile:
+        type: Unconfined
+  persistence:
+    enabled: true
+    storageClass: "longhorn"
+    accessMode: "ReadWriteOnce"
+    size: "2Gi"
+
+ingress:
+  enabled: true
+  ingressClassName: "cilium"
+  hosts:
+    - name: "sonarqube.example.com"
+      path: "/"
+      pathType: "Prefix"
+  annotations: {}
