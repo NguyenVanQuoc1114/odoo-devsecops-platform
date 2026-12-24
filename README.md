@@ -49,6 +49,7 @@
 │       │   └── podinfo.yaml
 │       └── servicemonitors/
 │           ├── cert-manager-servicemonitor.yaml
+│           ├── odoo-servicemonitor.yaml
 │           └── podinfo-servicemonitor.yaml
 ├── local-scripts/
 │   └── sync-ip.sh.example                # Đồng bộ IP và làm mới chứng chỉ RKE2
