@@ -443,7 +443,7 @@ Argo CD trong repository này quản lý Platform Add-ons qua các Application t
 
 `platform-monitoring-application.yaml` theo dõi nhánh `main` của repository platform và tự đồng bộ manifest YAML trong `k8s-resources/monitoring`, có `prune: true` và self-heal. Chart values/secrets mẫu cùng JSON dashboard được loại khỏi phạm vi Directory source. Application manifest trỏ tới URL `origin` của repository hiện tại.
 
-`loki-application.yaml` khai báo Application `loki-logging`, cài chart `loki-stack` phiên bản `2.10.2` từ Grafana Helm repository vào namespace `monitoring`. Loki bật persistence với StorageClass `longhorn` và PVC `5Gi`; Promtail cũng được bật để thu thập log từ node/pod. Để kích hoạt sau khi đã đẩy thay đổi lên repository mà Argo CD có thể truy cập, tạo Application bằng lệnh:
+`loki-application.yaml` khai báo Application `loki-logging`, cài chart `loki-stack` phiên bản `2.10.2` từ Grafana Helm repository vào namespace `monitoring`. Loki bật persistence với StorageClass `longhorn` và PVC `5Gi`; Promtail cũng được bật để thu thập log từ node/pod. Cấu hình `loki.isDefault: false` để tránh xung đột datasource mặc định với Prometheus do `kube-prometheus-stack` provision trong Grafana. Để kích hoạt sau khi đã đẩy thay đổi lên repository mà Argo CD có thể truy cập, tạo Application bằng lệnh:
 
 ```bash
 kubectl apply -f k8s-resources/argocd/loki-application.yaml
