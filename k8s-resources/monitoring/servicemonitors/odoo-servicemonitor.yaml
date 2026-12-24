@@ -1,0 +1,18 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: odoo-servicemonitor
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: odoo
+  namespaceSelector:
+    matchNames:
+      - odoo
+  endpoints:
+    - port: http
+      path: /web/health
+      interval: 30s
