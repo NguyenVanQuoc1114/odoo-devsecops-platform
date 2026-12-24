@@ -1,0 +1,29 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: node-disk-usage-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: node-disk-usage.rules
+      rules:
+        - alert: CustomNodeDiskHigh
+          expr: (1 - (node_filesystem_avail_bytes{mountpoint="/", fstype!~"tmpfs|fuse.lxcfs|squashfs|vfat"} / node_filesystem_size_bytes{mountpoint="/", fstype!~"tmpfs|fuse.lxcfs|squashfs|vfat"})) * 100 > 80
+          for: 1m
+          labels:
+            severity: warning
+            notify: slack-email
+          annotations:
+            summary: "Node root disk usage is above 80%"
+            description: 'Node {{ $labels.instance }} is using more than 80% of its root disk capacity (current: {{ printf "%.1f" $value }}%).'
+        - alert: CustomNodeDiskCritical
+          expr: (1 - (node_filesystem_avail_bytes{mountpoint="/", fstype!~"tmpfs|fuse.lxcfs|squashfs|vfat"} / node_filesystem_size_bytes{mountpoint="/", fstype!~"tmpfs|fuse.lxcfs|squashfs|vfat"})) * 100 > 90
+          for: 1m
+          labels:
+            severity: critical
+            notify: slack-email
+          annotations:
+            summary: "Node root disk is critically low on free space"
+            description: 'Critical: the root disk on node {{ $labels.instance }} is nearly exhausted, with usage above 90% (current: {{ printf "%.1f" $value }}%).'
