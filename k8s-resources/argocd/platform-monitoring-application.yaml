@@ -11,7 +11,7 @@ spec:
     path: k8s-resources/monitoring
     directory:
       recurse: true
-      exclude: '{kube-prometheus-stack/*,dashboards/json/*}'
+      exclude: "{kube-prometheus-stack/*,dashboards/*}"
   destination:
     server: https://kubernetes.default.svc
     namespace: monitoring
