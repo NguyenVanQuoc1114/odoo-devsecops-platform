@@ -44,6 +44,7 @@
 │       ├── rules/
 │       │   ├── cluster-pod-alerts.yaml
 │       │   ├── custom-alerts.yaml
+│       │   ├── node-disk-alerts.yaml
 │       │   ├── node-memory-alerts.yaml
 │       │   └── odoo-alerts.yaml
 │       ├── sample-app/
@@ -371,7 +372,7 @@ helm upgrade --install kube-prometheus-stack oci://ghcr.io/prometheus-community/
 unset YOUR_DOMAIN YOUR_EMAIL SENDER_GMAIL RECEIVER_EMAIL_1 RECEIVER_EMAIL_2 INGRESS_ARGS
 ```
 
-Lệnh áp dụng thư mục `rules/` tạo cả bốn tài nguyên `PrometheusRule`: `cluster-pod-alerts.yaml` giám sát Pod trên toàn bộ namespace, cảnh báo Pod đang chạy nhưng chưa Ready, Pod ở phase `Failed`/`Pending`/`Unknown` và container restart hơn 2 lần trong 5 phút; `custom-alerts.yaml` chứa `PodinfoAppDown`, `PodinfoHighLatency`, `CustomNodeCPUHigh`; `node-memory-alerts.yaml` chứa `CustomNodeMemoryHigh`, đánh giá RAM trên 80% riêng cho từng node; `odoo-alerts.yaml` chứa `OdooPodNotReady` (Pod trong namespace `odoo` không Ready ít nhất 30 giây) và `OdooPodCrashLooping` (hơn 2 lần restart trong 5 phút, duy trì 1 phút). Các rule gắn nhãn `notify: slack-email`; matcher của Alertmanager là `notify = "slack-email"` và chuyển alert phù hợp tới receiver `slack-and-email`, gửi đến kênh Slack được đặt trong `values.yaml` và địa chỉ email truyền qua Helm `--set-string`. Trong Prometheus UI, vào **Alerts** để theo dõi trạng thái rule; kiểm tra **Status → Targets** để chắc chắn các target liên quan đã được phát hiện.
+Lệnh áp dụng thư mục `rules/` tạo cả năm tài nguyên `PrometheusRule`: `cluster-pod-alerts.yaml` giám sát Pod trên toàn bộ namespace, cảnh báo Pod đang chạy nhưng chưa Ready, Pod ở phase `Failed`/`Pending`/`Unknown` và container restart hơn 2 lần trong 5 phút; `custom-alerts.yaml` chứa `PodinfoAppDown`, `PodinfoHighLatency`, `CustomNodeCPUHigh`; `node-disk-alerts.yaml` chứa `CustomNodeDiskHigh` và `CustomNodeDiskCritical`, cảnh báo khi mức sử dụng ổ đĩa gốc trên từng node vượt 80% và 90%; `node-memory-alerts.yaml` chứa `CustomNodeMemoryHigh`, đánh giá RAM trên 80% riêng cho từng node; `odoo-alerts.yaml` chứa `OdooPodNotReady` (Pod trong namespace `odoo` không Ready ít nhất 30 giây) và `OdooPodCrashLooping` (hơn 2 lần restart trong 5 phút, duy trì 1 phút). Các rule gắn nhãn `notify: slack-email`; matcher của Alertmanager là `notify = "slack-email"` và chuyển alert phù hợp tới receiver `slack-and-email`, gửi đến kênh Slack được đặt trong `values.yaml` và địa chỉ email truyền qua Helm `--set-string`. Trong Prometheus UI, vào **Alerts** để theo dõi trạng thái rule; kiểm tra **Status → Targets** để chắc chắn các target liên quan đã được phát hiện.
 
 ### Kiểm thử `PodinfoAppDown`
 
