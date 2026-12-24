@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform-root-apps
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/NguyenVanQuoc1114/odoo-devsecops-platform.git
+    targetRevision: main
+    path: k8s-resources/argocd
+    directory:
+      recurse: false
+      exclude: "{values.yaml,root-app-of-apps.yaml}"
+  destination:
+    server: https://default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
