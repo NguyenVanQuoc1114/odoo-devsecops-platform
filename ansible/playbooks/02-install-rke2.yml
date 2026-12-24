@@ -66,6 +66,7 @@
         content: |
           token: "{{ rke2_token }}"
           cni: "{{ rke2_cni }}"
+          disable-kube-proxy: true
           disable:
             - rke2-ingress-nginx
             - rke2-traefik
@@ -95,9 +96,17 @@
             namespace: kube-system
           spec:
             valuesContent: |-
+              kubeProxyReplacement: true
+              k8sServiceHost: "{{ controller_private_ip }}"
+              k8sServicePort: {{ rke2_api_port }}
               ingressController:
                 enabled: true
                 default: true
+                loadbalancerMode: shared
+                service:
+                  type: LoadBalancer
+                  externalIPs:
+                    - "{{ controller_private_ip }}"
 
     - name: Install the RKE2 server binary and service
       ansible.builtin.shell:
@@ -192,6 +201,7 @@
         content: |
           server: "https://{{ controller_private_ip }}:{{ rke2_server_port }}"
           token: "{{ rke2_token }}"
+          disable-kube-proxy: true
 
     - name: Install the RKE2 agent binary and service
       ansible.builtin.shell:
