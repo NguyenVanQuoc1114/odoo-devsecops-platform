@@ -1,5 +1,12 @@
 # Argo CD values for a single-controller RKE2 cluster.
 configs:
+  cm:
+    admin.enabled: "false"
+    accounts.<ARGOCD_ADMIN_USER>: login
+  rbac:
+    policy.default: ""
+    policy.csv: |
+      g, <ARGOCD_ADMIN_USER>, role:admin
   params:
     server.insecure: true
 
