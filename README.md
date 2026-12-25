@@ -408,10 +408,11 @@ Sidecar theo dõi ConfigMap có label này và tự nạp/cập nhật dashboard
 
 ### Cài Argo CD
 
-Các lệnh sau chạy từ thư mục gốc repository. `values.yaml` cấu hình Argo CD chạy đơn replica cho controller, server, repo-server và ApplicationSet, tắt `redis-ha`, giữ `server.insecure: true` và bật Ingress qua Cilium Ingress Controller (`ingressClassName: cilium`) với issuer `letsencrypt-prod`. Truyền hostname thực qua `--set-string`; không sửa placeholder trong file:
+Các lệnh sau chạy từ thư mục gốc repository. `values.yaml` cấu hình Argo CD chạy đơn replica cho controller, server, repo-server và ApplicationSet, tắt `redis-ha`, giữ `server.insecure: true`, bật Ingress qua Cilium Ingress Controller (`ingressClassName: cilium`) với issuer `letsencrypt-prod`, đồng thời quản lý tài khoản/RBAC bằng Helm values. Tài khoản `admin` mặc định bị tắt và không có quyền mặc định nào được cấp cho tài khoản chưa phân quyền. Tên tài khoản quản trị thật không được ghi trực tiếp vào file Git; truyền động qua CLI bằng biến `ARGOCD_ADMIN_USER` để tránh lộ thông tin định danh trên repository công khai. Truyền hostname thực qua `--set-string`; không sửa placeholder trong file:
 
 ```bash
 read -r -p "Public domain: " YOUR_DOMAIN
+read -r -p "Argo CD admin username: " ARGOCD_ADMIN_USER
 helm repo add argo https://argoproj.github.io/argo-helm
 helm repo update
 helm upgrade --install argocd argo/argo-cd \
@@ -419,17 +420,13 @@ helm upgrade --install argocd argo/argo-cd \
   --create-namespace \
   --version 10.20.12 \
   -f k8s-resources/argocd/values.yaml \
-  --set-string "server.ingress.hostname=argocd.${YOUR_DOMAIN}"
-unset YOUR_DOMAIN
+  --set-string "server.ingress.hostname=argocd.${YOUR_DOMAIN}" \
+  --set-string "configs.cm.accounts\.${ARGOCD_ADMIN_USER}=login" \
+  --set-string "configs.rbac.policy\.csv=g, ${ARGOCD_ADMIN_USER}, role:admin"
+unset YOUR_DOMAIN ARGOCD_ADMIN_USER
 ```
 
-Lấy mật khẩu admin ban đầu từ Secret của Argo CD (không đưa mật khẩu vào file hoặc Git):
-
-```bash
-kubectl -n argocd get secret argocd-initial-admin-secret \
-  -o jsonpath='{.data.password}' | base64 --decode
-printf '\n'
-```
+Trước khi đăng nhập lần đầu, hãy provision mật khẩu cho tài khoản được truyền qua `ARGOCD_ADMIN_USER` bằng quy trình quản lý Secret an toàn của môi trường; không lưu mật khẩu trong `values.yaml` hoặc Git. Tài khoản `admin` mặc định đã bị vô hiệu hóa trong cấu hình.
 
 Để truy cập giao diện HTTP cục bộ bằng port-forward, chạy lệnh dưới đây rồi mở `http://localhost:8080`:
 
