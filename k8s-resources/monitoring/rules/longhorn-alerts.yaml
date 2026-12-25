@@ -1,0 +1,20 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: longhorn-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: longhorn.rules
+      rules:
+        - alert: LonghornPodNotReady
+          expr: kube_pod_status_ready{namespace="longhorn-system", condition="true"} == 0
+          for: 1m
+          labels:
+            severity: warning
+            notify: slack-email
+          annotations:
+            summary: Longhorn Pod is not Ready
+            description: Pod {{ $labels.pod }} in namespace longhorn-system has not been Ready for more than 1 minute.
