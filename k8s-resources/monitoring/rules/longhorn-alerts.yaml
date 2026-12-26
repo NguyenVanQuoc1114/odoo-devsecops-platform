@@ -1,13 +1,13 @@
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
-  name: longhorn-alerts
+  name: custom-longhorn-alerts
   namespace: monitoring
   labels:
     release: kube-prometheus-stack
 spec:
   groups:
-    - name: longhorn.rules
+    - name: custom-longhorn.rules
       rules:
         - alert: LonghornPodNotReady
           expr: kube_pod_status_ready{namespace="longhorn-system", condition="true"} == 0
